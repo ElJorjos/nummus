@@ -269,6 +269,50 @@ Por eso, **solo dentro del APK**, la sesión se guarda además en el almacenamie
 
 La app sabe que está dentro del APK porque la pantalla de configuración la abre con `?app=1`.
 
+## HTTPS con Tailscale (recomendado)
+
+Los navegadores solo activan ciertas funciones en sitios con `https`. La más importante aquí es la que permite **abrir la app sin conexión**: sobre `http` sin cifrar no funciona. Tailscale resuelve el certificado sin que compres ni configures nada. Hay dos maneras.
+
+### La rápida: servir desde la propia máquina
+
+```bash
+sudo tailscale set --operator=$USER     # una sola vez
+tailscale serve --bg 8000
+tailscale serve status
+```
+
+Te da `https://<máquina>.<tu-red>.ts.net`. Sirve, pero la dirección lleva el nombre del servidor, no el del servicio.
+
+### La ordenada: que Nummus sea su propio dispositivo
+
+Un contenedor de Tailscale aparte, que se une a tu red con el nombre `nummus` y publica la app por HTTPS. El servidor conserva su nombre y puedes montar otros servicios después, cada uno con el suyo.
+
+1. Si tenías puesto el método rápido, quítalo para que no se pisen: `tailscale serve reset`.
+2. En `login.tailscale.com` → **Settings** → **Keys** → **Generate auth key**. Con una de un solo uso basta: el estado queda guardado y no se vuelve a pedir.
+3. Ponla en tu `.env`, junto con la línea que activa el archivo extra:
+
+   ```
+   TS_AUTHKEY=tskey-auth-...
+   COMPOSE_FILE=docker-compose.yml:docker-compose.tailscale.yml
+   ```
+
+4. Levanta todo con el comando de siempre:
+
+   ```bash
+   docker compose up -d
+   docker compose logs tailscale --tail 20
+   ```
+
+   En los registros debe aparecer que se autenticó. En el panel de Tailscale verás un dispositivo nuevo llamado **nummus**.
+5. Abre `https://nummus.<tu-red>.ts.net`. La primera vez tarda unos segundos mientras emite el certificado.
+6. Cuando funcione, borra `TS_AUTHKEY` del `.env`: ya no hace falta y es una credencial menos guardada por ahí.
+
+El puerto 8000 sigue publicado para tu red local, así que `http://máquina:8000` continúa sirviendo. Si quieres que solo se entre por HTTPS, quita `FINANZAS_BIND=0.0.0.0` del `.env` (vuelve a escuchar solo en el propio servidor) y pon `FINANZAS_COOKIE_SECURE=1`, que hace que la sesión solo viaje cifrada.
+
+## Cambiar de servidor desde la app
+
+En la app de Android, Más → Mi usuario → Servidor → **Cambiar** te devuelve a la pantalla que pide la dirección. Útil si pasas de `http` a `https` o si cambias de servidor. En el navegador esa opción no aparece, porque ahí la dirección es la de la propia página.
+
 ## PIN al abrir la app
 
 En Más → Mi usuario puedes poner un **PIN de 4 dígitos**. A partir de ahí, cada vez que abras la app te lo pide, sin cerrar tu sesión: moverte por la app no lo vuelve a preguntar. Si lo fallas cinco veces, o si tocas «Olvidé mi PIN», se cierra la sesión y hay que entrar con usuario y contraseña. Cerrar sesión también borra el PIN de ese dispositivo.

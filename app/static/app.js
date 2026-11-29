@@ -1750,6 +1750,9 @@ VIEWS.ajustes = async function () {
         <p class="form-error" id="me-err" role="alert"></p>
         <div class="actions" style="margin:0"><button class="btn">Guardar</button></div></form>
       <hr class="sep">
+      ${APP_MODE ? `<div class="kv"><span>Servidor<small class="muted" style="display:block;font-weight:400">Esta app está conectada a ${esc(location.host)}.</small></span>
+        <button type="button" class="btn" id="srv-cfg">Cambiar</button></div>
+      <hr class="sep">` : ''}
       <div class="kv"><span>PIN al abrir la app<small class="muted" style="display:block;font-weight:400">${hayPin() ? 'Activado: pide 4 dígitos cada vez que abres la app.' : 'Desactivado. Útil sobre todo en el celular.'}</small></span>
         <button type="button" class="btn" id="pin-cfg">${hayPin() ? 'Cambiar o quitar' : 'Poner un PIN'}</button></div>
       <hr class="sep">
@@ -1831,6 +1834,12 @@ VIEWS.ajustes = async function () {
   });
   $('#logout').addEventListener('click', cerrarSesion);
   $('#pin-cfg').addEventListener('click', pinModal);
+  const srv = $('#srv-cfg');
+  if (srv) srv.addEventListener('click', () => {
+    if (confirm('¿Conectar esta app a otro servidor? Tendrás que escribir la dirección y entrar de nuevo.')) {
+      location.href = 'http://localhost/?reset=1';   // la pantalla de configuración del APK
+    }
+  });
 };
 
 const fmtDT = (iso) => { const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleString('es-CO', { dateStyle: 'medium', timeStyle: 'short' }); };

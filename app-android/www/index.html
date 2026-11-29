@@ -120,6 +120,13 @@
   }
 
   async function arrancar() {
+    // La app puede mandar aquí con ?reset=1 para cambiar de servidor.
+    if (/[?&]reset=1/.test(location.search)) {
+      const actual = get();
+      history.replaceState(null, '', location.pathname);
+      pantallaFormulario(actual, '');
+      return;
+    }
     const url = get();
     if (!url) { pantallaFormulario('', ''); return; }
     pantallaConectando(url);

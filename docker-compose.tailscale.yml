@@ -1,0 +1,20 @@
+# Le da a Nummus su propio dispositivo en tu red de Tailscale, con el nombre «nummus»
+# y con HTTPS. El servidor sigue llamándose como se llame; esto es solo para este servicio.
+#
+# Para activarlo, añade esta línea a tu archivo .env:
+#   COMPOSE_FILE=docker-compose.yml:docker-compose.tailscale.yml
+# y a partir de ahí tus comandos de siempre (docker compose up -d) ya lo incluyen.
+services:
+  tailscale:
+    image: tailscale/tailscale:stable
+    container_name: nummus-tailscale
+    hostname: nummus              # así se verá en tu red de Tailscale
+    restart: unless-stopped
+    environment:
+      TS_AUTHKEY: "${TS_AUTHKEY:-}"          # solo hace falta la primera vez
+      TS_HOSTNAME: nummus
+      TS_STATE_DIR: /var/lib/tailscale       # para no tener que autenticarse de nuevo
+      TS_SERVE_CONFIG: /config/serve.json    # publica la app por HTTPS
+    volumes:
+      - ./data/tailscale:/var/lib/tailscale
+      - ./ts-serve.json:/config/serve.json:ro
