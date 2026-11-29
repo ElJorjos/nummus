@@ -57,6 +57,23 @@ const store = {
   set(k, v) { try { localStorage.setItem(k, v); } catch { /* modo privado */ } },
 };
 
+/* Dentro del APK la cookie de sesión no sobrevive al cierre de la app, así que allí
+   guardamos el testigo y lo mandamos en una cabecera. En un navegador normal no se usa. */
+const APP_MODE = (() => {
+  try {
+    if (new URLSearchParams(location.search).get('app') === '1') {
+      localStorage.setItem('appmode', '1');
+      history.replaceState(null, '', location.pathname + location.hash);
+    }
+    return localStorage.getItem('appmode') === '1';
+  } catch { return false; }
+})();
+const sessionToken = {
+  get() { return APP_MODE ? store.get('sesion') || '' : ''; },
+  set(t) { if (APP_MODE && t) store.set('sesion', t); },
+  clear() { try { localStorage.removeItem('sesion'); } catch { /* nada */ } },
+};
+
 let toastTimer;
 function toast(msg, err, action) {
   const t = $('#toast');
@@ -71,6 +88,8 @@ function toast(msg, err, action) {
 
 async function api(path, { method = 'GET', body, form, noQueue } = {}) {
   const opt = { method, credentials: 'same-origin', headers: {} };
+  const tok = sessionToken.get();
+  if (tok) opt.headers['X-Nummus-Session'] = tok;
   if (body !== undefined) { opt.headers['Content-Type'] = 'application/json'; opt.body = JSON.stringify(body); }
   if (form) opt.body = form;
   let r;
@@ -284,6 +303,118 @@ function closeSheet() {
 }
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeSheet(); });
 
+/* ════════════════ PIN de la app ════════════════
+   Candado local: la sesión sigue abierta, pero al abrir la app de nuevo pide 4 dígitos.
+   Protege de que alguien coja tu teléfono desbloqueado; no cifra nada ni sustituye a la contraseña. */
+let desbloqueado = false;
+
+const pinGuardado = () => { try { return JSON.parse(store.get('pin') || 'null'); } catch { return null; } };
+const hayPin = () => !!(pinGuardado() || {}).hash;
+const quitarPin = () => { try { localStorage.removeItem('pin'); } catch { /* nada */ } };
+
+async function pinHash(pin, sal) {
+  const txt = sal + '|' + pin;
+  if (window.crypto && crypto.subtle && crypto.subtle.digest) {
+    try {
+      const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(txt));
+      return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
+    } catch { /* sin contexto seguro (http sin cifrar): se usa el respaldo */ }
+  }
+  let a = 0x811c9dc5, b = 0x01000193;
+  for (let i = 0; i < txt.length; i++) {
+    const c = txt.charCodeAt(i);
+    a = Math.imul(a ^ c, 16777619) >>> 0;
+    b = Math.imul(b + c + i, 2654435761) >>> 0;
+  }
+  return 'x' + a.toString(16) + b.toString(16);
+}
+
+async function guardarPin(pin) {
+  const sal = String(Date.now()) + Math.random().toString(36).slice(2);
+  store.set('pin', JSON.stringify({ sal, hash: await pinHash(pin, sal) }));
+}
+async function pinCorrecto(pin) {
+  const g = pinGuardado();
+  return !!g && (await pinHash(pin, g.sal)) === g.hash;
+}
+
+/** Pantalla de bloqueo. Al acertar, sigue el arranque normal. */
+function pantallaPin() {
+  closeSheet();
+  let fallos = +(store.get('pinfallos') || 0);
+  $('#app').innerHTML = `<div class="auth"><form class="card auth-card pin-card" id="pin-form">
+    <div class="brand"><span class="logo">${LOGO}</span><b>Nummus</b></div>
+    <h1>Escribe tu PIN</h1>
+    <p class="muted">Tu sesión sigue abierta. Solo confirma que eres tú.</p>
+    <input class="input pin-input" id="pin-in" type="password" inputmode="numeric" autocomplete="off"
+           maxlength="4" pattern="[0-9]*" aria-label="PIN de 4 dígitos" required>
+    <p class="form-error" id="pin-err" role="alert"></p>
+    <div class="actions" style="justify-content:center"><button type="button" class="btn btn-ghost" id="pin-salir">Olvidé mi PIN · entrar con mi contraseña</button></div>
+  </form></div>`;
+  const campo = $('#pin-in');
+  campo.focus();
+  const err = (m) => { $('#pin-err').textContent = m; };
+  const intentar = async () => {
+    const v = campo.value;
+    if (v.length < 4) return;
+    if (await pinCorrecto(v)) {
+      store.set('pinfallos', '0');
+      desbloqueado = true;
+      boot();
+      return;
+    }
+    fallos += 1;
+    store.set('pinfallos', String(fallos));
+    campo.value = '';
+    if (fallos >= 5) {
+      err('Demasiados intentos. Vuelve a entrar con tu usuario y contraseña.');
+      await cerrarSesion();
+      return;
+    }
+    err(`PIN incorrecto. Te quedan ${5 - fallos} intento${5 - fallos === 1 ? '' : 's'}.`);
+  };
+  campo.addEventListener('input', () => { err(''); if (campo.value.length === 4) intentar(); });
+  $('#pin-form').addEventListener('submit', (e) => { e.preventDefault(); intentar(); });
+  $('#pin-salir').addEventListener('click', cerrarSesion);
+}
+
+/** Salir del usuario: borra sesión y PIN, y pide credenciales. */
+async function cerrarSesion() {
+  try { await api('/auth/logout', { method: 'POST' }); } catch { /* sin conexión o sesión vencida */ }
+  sessionToken.clear();
+  quitarPin();
+  store.set('pinfallos', '0');
+  desbloqueado = false;
+  S.me = null;
+  history.replaceState(null, '', '#/resumen');
+  authScreen('login');
+}
+
+function pinModal() {
+  const tiene = hayPin();
+  openSheet(tiene ? 'Cambiar el PIN' : 'Poner un PIN', `<form id="pf" novalidate>
+    <p class="muted" style="margin-bottom:14px">Cuatro dígitos que te pedirá al abrir la app. Tu sesión no se cierra: es solo para que nadie más entre si coge tu teléfono desbloqueado.</p>
+    <label class="field">PIN nuevo<input class="input pin-input" id="p1" type="password" inputmode="numeric" maxlength="4" autocomplete="off" required></label>
+    <label class="field">Repítelo<input class="input pin-input" id="p2" type="password" inputmode="numeric" maxlength="4" autocomplete="off" required></label>
+    <p class="form-error" id="p-err" role="alert"></p>
+    <div class="actions">${tiene ? '<button type="button" class="btn btn-danger" id="p-del">Quitar el PIN</button>' : ''}<span class="grow"></span><button class="btn btn-primary">Guardar</button></div></form>`, (ov) => {
+    $('#p1', ov).focus();
+    const del = $('#p-del', ov);
+    if (del) del.addEventListener('click', () => { quitarPin(); closeSheet(); toast('PIN quitado'); VIEWS.ajustes(); });
+    $('#pf', ov).addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const a = $('#p1', ov).value, b = $('#p2', ov).value;
+      const err = (m) => { $('#p-err', ov).textContent = m; };
+      if (!/^[0-9]{4}$/.test(a)) { err('El PIN son exactamente 4 números'); return; }
+      if (a !== b) { err('Los dos PIN no coinciden'); return; }
+      if (/^(\d)\1{3}$/.test(a) || a === '1234' || a === '0000') { err('Ese PIN es demasiado fácil de adivinar. Elige otro.'); return; }
+      await guardarPin(a);
+      store.set('pinfallos', '0');
+      closeSheet(); toast('PIN guardado'); VIEWS.ajustes();
+    });
+  });
+}
+
 /* ════════════════ acceso ════════════════ */
 const inviteFromHash = () => {
   const m = location.hash.match(/^#\/unirse\?(?:.*&)?code=([A-Za-z0-9-]+)/);
@@ -322,10 +453,10 @@ function authScreen(mode, ctx = {}) {
     const btn = $('#auth-form .btn-primary');
     btn.disabled = true;
     try {
-      if (login) await api('/auth/login', { method: 'POST', body: { username, password: pw } });
-      else if (setup) await api('/auth/setup', { method: 'POST', body: { username, display_name: $('#dn').value.trim(), password: pw, email: $('#em').value.trim() } });
+      if (login) sessionToken.set((await api('/auth/login', { method: 'POST', body: { username, password: pw } }) || {}).token);
+      else if (setup) sessionToken.set((await api('/auth/setup', { method: 'POST', body: { username, display_name: $('#dn').value.trim(), password: pw, email: $('#em').value.trim() } }) || {}).token);
       else {
-        await api('/auth/register', { method: 'POST', body: { code: ctx.code, username, display_name: $('#dn').value.trim(), password: pw, email: $('#em').value.trim() } });
+        sessionToken.set((await api('/auth/register', { method: 'POST', body: { code: ctx.code, username, display_name: $('#dn').value.trim(), password: pw, email: $('#em').value.trim() } }) || {}).token);
         history.replaceState(null, '', '#/resumen'); // el código ya se usó
       }
       await boot();
@@ -349,6 +480,7 @@ async function boot() {
   }
   S.me = st.user;
   applyPrefs(S.me.prefs);
+  if (hayPin() && !desbloqueado) { pantallaPin(); return; }
   await loadMeta();
   shell();
   route();
@@ -1618,6 +1750,9 @@ VIEWS.ajustes = async function () {
         <p class="form-error" id="me-err" role="alert"></p>
         <div class="actions" style="margin:0"><button class="btn">Guardar</button></div></form>
       <hr class="sep">
+      <div class="kv"><span>PIN al abrir la app<small class="muted" style="display:block;font-weight:400">${hayPin() ? 'Activado: pide 4 dígitos cada vez que abres la app.' : 'Desactivado. Útil sobre todo en el celular.'}</small></span>
+        <button type="button" class="btn" id="pin-cfg">${hayPin() ? 'Cambiar o quitar' : 'Poner un PIN'}</button></div>
+      <hr class="sep">
       <form id="pw-form"><label class="field">Contraseña actual<input class="input" type="password" id="pw-cur" autocomplete="current-password" required></label>
         <label class="field">Contraseña nueva (mínimo 8 caracteres)<input class="input" type="password" id="pw-new" autocomplete="new-password" minlength="8" required></label>
         <p class="form-error" id="pw-err" role="alert"></p>
@@ -1692,9 +1827,10 @@ VIEWS.ajustes = async function () {
   $('#pw-form').addEventListener('submit', async (e) => {
     e.preventDefault();
     $('#pw-err').textContent = '';
-    try { await api('/auth/password', { method: 'POST', body: { current: $('#pw-cur').value, new: $('#pw-new').value } }); toast('Contraseña actualizada'); $('#pw-form').reset(); } catch (ex) { $('#pw-err').textContent = ex.message; }
+    try { sessionToken.set((await api('/auth/password', { method: 'POST', body: { current: $('#pw-cur').value, new: $('#pw-new').value } }) || {}).token); toast('Contraseña actualizada'); $('#pw-form').reset(); } catch (ex) { $('#pw-err').textContent = ex.message; }
   });
-  $('#logout').addEventListener('click', async () => { await api('/auth/logout', { method: 'POST' }); S.me = null; history.replaceState(null, '', '#/resumen'); authScreen('login'); });
+  $('#logout').addEventListener('click', cerrarSesion);
+  $('#pin-cfg').addEventListener('click', pinModal);
 };
 
 const fmtDT = (iso) => { const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleString('es-CO', { dateStyle: 'medium', timeStyle: 'short' }); };

@@ -104,9 +104,17 @@ async def security_headers(request: Request, call_next):
 
 # ------------------------------------------------------------------ sesión y permisos
 
+SESSION_HEADER = "X-Nummus-Session"
+
+
+def _session_token(request: Request):
+    """La cookie manda; la cabecera es el respaldo para la app de Android."""
+    return request.cookies.get(A.COOKIE) or request.headers.get(SESSION_HEADER)
+
+
 def current_user(request: Request) -> dict:
     with db() as con:
-        u = A.user_from_token(con, request.cookies.get(A.COOKIE))
+        u = A.user_from_token(con, _session_token(request))
         if not u:
             raise HTTPException(401, "No autenticado")
         return dict(u)
@@ -459,17 +467,20 @@ def _client_ip(request: Request) -> str:
     return request.client.host if request.client else "?"
 
 
-def _set_session(con, response: Response, user):
+def _set_session(con, response: Response, user) -> str:
+    """Deja la cookie y devuelve el testigo, que la app de Android guarda aparte."""
+    token = A.make_token(con, user)
     response.set_cookie(
-        A.COOKIE, A.make_token(con, user), max_age=A.SESSION_TTL, httponly=True,
+        A.COOKIE, token, max_age=A.SESSION_TTL, httponly=True,
         samesite="lax", secure=COOKIE_SECURE, path="/",
     )
+    return token
 
 
 @app.get("/api/auth/state")
 def auth_state(request: Request):
     with db() as con:
-        u = A.user_from_token(con, request.cookies.get(A.COOKIE))
+        u = A.user_from_token(con, _session_token(request))
         return {"configured": A.has_users(con), "authenticated": bool(u), "user": public_user(u) if u else None}
 
 
@@ -481,8 +492,8 @@ def auth_setup(body: SetupIn, response: Response):
         if A.has_users(con):
             raise HTTPException(409, "La instalación ya está configurada")
         uid = create_user(con, body.username, body.display_name, body.password, "owner", body.email)
-        _set_session(con, response, con.execute("SELECT * FROM users WHERE id=?", (uid,)).fetchone())
-    return {"ok": True}
+        token = _set_session(con, response, con.execute("SELECT * FROM users WHERE id=?", (uid,)).fetchone())
+    return {"ok": True, "token": token}
 
 
 @app.post("/api/auth/login")
@@ -500,8 +511,8 @@ def auth_login(body: LoginIn, request: Request, response: Response):
         if user["disabled"]:
             raise HTTPException(403, "Tu usuario está desactivado. Habla con quien administra la app.")
         limiter.ok(ip)
-        _set_session(con, response, user)
-    return {"ok": True}
+        token = _set_session(con, response, user)
+    return {"ok": True, "token": token}
 
 
 @app.post("/api/auth/logout")
@@ -516,8 +527,8 @@ def auth_password(body: ChangePwIn, response: Response, user: dict = Depends(cur
         if not A.check_password(body.current, user["pw_hash"]):
             raise HTTPException(400, "La contraseña actual no coincide")
         con.execute("UPDATE users SET pw_hash=? WHERE id=?", (A.hash_password(body.new), user["id"]))
-        _set_session(con, response, con.execute("SELECT * FROM users WHERE id=?", (user["id"],)).fetchone())
-    return {"ok": True}  # nueva sesión aquí; las demás sesiones de este usuario quedan invalidadas
+        token = _set_session(con, response, con.execute("SELECT * FROM users WHERE id=?", (user["id"],)).fetchone())
+    return {"ok": True, "token": token}  # nueva sesión aquí; las demás sesiones de este usuario quedan invalidadas
 
 
 @app.get("/api/me")
@@ -698,8 +709,8 @@ def auth_register(body: RegisterIn, request: Request, response: Response):
                            (uid, inv["id"]))
         if used.rowcount != 1:
             raise HTTPException(400, "Invitación inválida, vencida o ya usada")
-        _set_session(con, response, con.execute("SELECT * FROM users WHERE id=?", (uid,)).fetchone())
-    return {"ok": True}
+        token = _set_session(con, response, con.execute("SELECT * FROM users WHERE id=?", (uid,)).fetchone())
+    return {"ok": True, "token": token}
 
 
 # ------------------------------------------------------------------ cuentas

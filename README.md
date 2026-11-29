@@ -261,6 +261,20 @@ La app se puede abrir y usar sin señal. Funciona así:
 
 Esto sirve igual en el navegador del celular y dentro de la app de Android, porque es la misma página.
 
+## La sesión dentro de la app de Android
+
+La ventana web que usan las apps de Android guarda las cookies en disco cada cierto rato, no al instante, así que si cierras la app poco después de entrar puede perder la sesión y volver a pedirte la contraseña.
+
+Por eso, **solo dentro del APK**, la sesión se guarda además en el almacenamiento de la app. El servidor acepta la sesión por cookie (lo normal) o por la cabecera `X-Nummus-Session` (el respaldo de la app). En un navegador no cambia nada: la cookie sigue siendo `HttpOnly` y no se guarda ningún testigo.
+
+La app sabe que está dentro del APK porque la pantalla de configuración la abre con `?app=1`.
+
+## PIN al abrir la app
+
+En Más → Mi usuario puedes poner un **PIN de 4 dígitos**. A partir de ahí, cada vez que abras la app te lo pide, sin cerrar tu sesión: moverte por la app no lo vuelve a preguntar. Si lo fallas cinco veces, o si tocas «Olvidé mi PIN», se cierra la sesión y hay que entrar con usuario y contraseña. Cerrar sesión también borra el PIN de ese dispositivo.
+
+Es un candado de conveniencia: sirve para que nadie entre si coge tu teléfono desbloqueado. No cifra los datos, y cuatro dígitos son pocos, así que no sustituye a tu contraseña ni al bloqueo del propio teléfono. El PIN se guarda solo en ese dispositivo (nunca llega al servidor) y no se comparte entre el celular y el PC.
+
 ## El nombre
 
 La app se llama **Nummus** («moneda» en latín). El nombre solo aparece de cara al usuario: la pestaña del navegador, el encabezado, el icono y el nombre con que queda al añadirla a la pantalla de inicio.

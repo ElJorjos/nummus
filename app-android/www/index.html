@@ -70,7 +70,8 @@
     });
   }
 
-  const entrar = (url) => location.replace(url + '/');
+  /* El ?app=1 le avisa a la app que está dentro del APK, para que guarde la sesión aparte. */
+  const entrar = (url) => location.replace(url + '/?app=1');
 
   function pantallaConectando(url) {
     app.innerHTML = `<h1>Nummus</h1><p class="dots">Conectando con ${esc(url.replace(/^https?:\/\//, ''))}</p>`;

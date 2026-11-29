@@ -288,7 +288,7 @@ label.lbl, .field { display: flex; flex-direction: column; gap: 6px; font-size: 
 /* ───── acceso ───── */
 .auth { min-height: 100vh; display: grid; place-items: center; padding: 20px; }
 .auth-card { width: min(400px, 100%); padding: 26px; display: flex; flex-direction: column; gap: 10px; }
-.auth-card .brand { padding: 0 0 8px; }
+.auth-card .brand { display: flex; padding: 0 0 8px; }  /* en móvil la marca se oculta en el menú, pero aquí sí va */
 .auth-card h1 { font-size: 22px; }
 .auth-card .field { margin-bottom: 4px; }
 
@@ -563,3 +563,14 @@ h4.sub { font-size: 14px; margin: 0 0 8px; color: var(--muted); font-weight: 600
 #offbar.pend { background: var(--accent-soft); color: var(--accent); border: 1px solid var(--accent); }
 #offbar button { background: none; border: 0; font: inherit; color: inherit; text-decoration: underline; cursor: pointer; padding: 0 2px; }
 @media (min-width: 861px) { #offbar { bottom: 20px; left: auto; right: 24px; transform: none; } }
+
+/* PIN */
+.auth-card { max-width: min(400px, calc(100vw - 40px)); }
+.pin-card { text-align: center; }
+.pin-card .brand { justify-content: center; }
+.pin-input {
+  display: block; width: 100%; max-width: 190px; margin: 4px auto 0;
+  text-align: center; font-size: 28px; font-weight: 700; letter-spacing: 10px; text-indent: 10px;
+}
+.kv { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; }
+.kv > span { min-width: 0; }
