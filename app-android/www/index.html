@@ -47,15 +47,24 @@
   const get = () => { try { return localStorage.getItem(KEY) || ''; } catch { return ''; } };
   const set = (v) => { try { localStorage.setItem(KEY, v); } catch { /* sin almacenamiento */ } };
 
-  /** Acepta «animmus», «animmus:8000» o la dirección completa, y la deja bien formada. */
+  /** Acepta «mi-servidor», «mi-servidor:8000» o la dirección completa con https. */
   function normalizar(v) {
-    v = String(v || '').trim().replace(/\s+/g, '');
+    v = String(v || '').trim().replace(/\s+/g, '').replace(/\/+$/, '');
     if (!v) return '';
-    if (!/^https?:\/\//i.test(v)) v = 'http://' + v;
-    v = v.replace(/\/+$/, '');
-    const resto = v.replace(/^https?:\/\//i, '');
-    if (!/:\d+$/.test(resto)) v += ':8000';   // puerto por defecto de Nummus
-    return v;
+    const conEsquema = /^https?:\/\//i.test(v);
+    const url = conEsquema ? v : 'http://' + v;
+    const resto = url.replace(/^https?:\/\//i, '');
+    // El :8000 solo tiene sentido sin cifrar; con https el puerto es el 443 y va implícito.
+    if (/^https:/i.test(url) || /:\d+$/.test(resto)) return url;
+    return url + ':8000';
+  }
+
+  /** Si no escribiste el esquema, se prueba primero sin cifrar y luego con https. */
+  function candidatas(v) {
+    const limpio = String(v || '').trim().replace(/\s+/g, '').replace(/\/+$/, '');
+    const lista = [normalizar(limpio)];
+    if (!/^https?:\/\//i.test(limpio) && !/:\d+$/.test(limpio)) lista.push('https://' + limpio);
+    return lista;
   }
 
   /* Solo comprueba que el servidor conteste. Va en modo «no-cors» porque la respuesta
@@ -83,7 +92,7 @@
       <form id="f">
         <label for="u">Dirección del servidor</label>
         <input id="u" value="${esc(valor || '')}" placeholder="mi-servidor:8000" autocapitalize="none" autocorrect="off" spellcheck="false" inputmode="url" required>
-        <small>Puede ser el nombre de la máquina en Tailscale o su dirección, por ejemplo <b>animmus</b> o <b>100.86.21.9</b>. Si no pones puerto, se usa el 8000.</small>
+        <small>Puede ser el nombre en Tailscale o la dirección, por ejemplo <b>mi-servidor</b>, <b>100.86.21.9</b> o <b>https://mi-servidor.mi-red.ts.net</b>. Sin puerto se usa el 8000, salvo con <b>https</b>.</small>
         ${mensaje ? `<div class="err">${esc(mensaje)}</div>` : ''}
         <div class="btns"><button class="main" id="ok">Conectar</button></div>
       </form>`;
@@ -91,11 +100,14 @@
     campo.focus();
     document.getElementById('f').addEventListener('submit', async (e) => {
       e.preventDefault();
-      const url = normalizar(campo.value);
-      if (!url) return;
+      const opciones = candidatas(campo.value);
+      if (!opciones[0]) return;
       const boton = document.getElementById('ok');
       boton.disabled = true; boton.textContent = 'Probando…';
-      if (await responde(url)) { set(url); entrar(url); return; }
+      for (const url of opciones) {
+        if (await responde(url)) { set(url); entrar(url); return; }
+      }
+      const url = opciones[0];
       boton.disabled = false; boton.textContent = 'Conectar';
       pantallaFormulario(campo.value,
         'No conseguí respuesta de esa dirección. Revisa que esté bien escrita, que Tailscale esté conectado y que el servidor esté encendido.');

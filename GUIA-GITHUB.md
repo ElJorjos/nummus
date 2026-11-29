@@ -121,7 +121,7 @@ El APK no lleva ninguna dirección adentro, así que publicarlo no revela nada d
 1. Pasa el `app-debug.apk` al teléfono (por cable, por Drive, o abriendo GitHub desde el celular).
 2. Ábrelo. Android te dirá que esa fuente no está permitida: dale **Configuración** y activa el permiso para instalar desde ahí.
 3. Instala y abre. Tiene que estar Tailscale conectado.
-4. La primera vez te pide **la dirección del servidor**. Escribe el nombre de tu máquina en Tailscale (por ejemplo `animmus`) o su dirección. Si no pones puerto, usa el 8000. Queda guardada para siempre.
+4. La primera vez te pide **la dirección del servidor**. Escribe el nombre que tiene en Tailscale (por ejemplo `nummus`) o su dirección. Si no pones puerto, usa el 8000. Queda guardada para siempre.
 
 Si algún día no conecta, la app te muestra una pantalla con tres botones: reintentar, entrar sin conexión (usa lo que tenga guardado) o cambiar la dirección.
 
