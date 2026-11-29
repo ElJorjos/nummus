@@ -86,24 +86,9 @@ Eso crea el repositorio **privado** (solo tú lo ves), lo conecta con tu carpeta
 
 Si prefieres que cualquiera pueda verlo, cambia `--private` por `--public`. Para esto yo lo dejaría privado.
 
-## Paso 7. Guardar la dirección de tu servidor como secreto
+## Paso 7. La dirección del servidor: no hace falta configurarla aquí
 
-El APK no lleva la app adentro: abre tu servidor. Hay que decirle dónde está, pero **sin escribirlo en el código**, para que la dirección de tu red no quede publicada si algún día haces público el repositorio. Para eso GitHub tiene los «secretos»: valores que solo ve la máquina que compila.
-
-Averigua tu dirección:
-
-```bash
-tailscale ip -4
-```
-
-Entra a tu repositorio en GitHub → **Settings** → **Secrets and variables** → **Actions** → botón **New repository secret**:
-
-- *Name*: `SERVER_URL`
-- *Secret*: `http://100.x.y.z:8000` (con tu dirección), o `http://nombre-de-tu-servidor:8000` si tienes MagicDNS activo en Tailscale. Esta segunda es mejor, porque si la dirección cambia el nombre sigue sirviendo.
-
-Dale **Add secret**. Queda guardado y ni tú lo puedes volver a leer: solo reemplazarlo.
-
-Al compilar, GitHub mete ese valor en la configuración. Si falta el secreto, la compilación se detiene de una con un mensaje claro en vez de generarte un APK que no conecta.
+La dirección del servidor **no va dentro del APK**. La primera vez que abres la app, ella misma te la pregunta y la guarda en el teléfono. Así el APK es genérico: sirve para ti y para cualquiera, cada uno con su servidor, y si tu dirección cambia solo la corriges en la app, sin recompilar nada.
 
 ## Paso 8. Compilar el APK
 
@@ -129,13 +114,16 @@ https://github.com/TU-USUARIO/nummus/releases/latest/download/nummus.apk
 
 Ese enlace es fijo: siempre apunta al último APK compilado, así que lo puedes mandar una vez por WhatsApp y sirve para siempre. Funciona sin cuenta de GitHub, siempre que el repositorio sea público.
 
-Ten presente que el APK lleva adentro la dirección de tu servidor. Es un nombre de Tailscale, que no existe fuera de tu red: quien lo instale sin estar en tu red solo verá la pantalla de «no pude conectarme». Si aun así prefieres que esa dirección no quede al alcance de cualquiera, deja el repositorio privado y pasa el archivo a mano.
+El APK no lleva ninguna dirección adentro, así que publicarlo no revela nada de tu red. Quien lo instale verá la pantalla que pide la dirección del servidor, y sin esa dirección (y sin estar en tu red de Tailscale) no llega a ninguna parte.
 
 ## Paso 9. Instalarlo en el celular
 
 1. Pasa el `app-debug.apk` al teléfono (por cable, por Drive, o abriendo GitHub desde el celular).
 2. Ábrelo. Android te dirá que esa fuente no está permitida: dale **Configuración** y activa el permiso para instalar desde ahí.
 3. Instala y abre. Tiene que estar Tailscale conectado.
+4. La primera vez te pide **la dirección del servidor**. Escribe el nombre de tu máquina en Tailscale (por ejemplo `animmus`) o su dirección. Si no pones puerto, usa el 8000. Queda guardada para siempre.
+
+Si algún día no conecta, la app te muestra una pantalla con tres botones: reintentar, entrar sin conexión (usa lo que tenga guardado) o cambiar la dirección.
 
 Es una app sin firmar de las llamadas «debug». Para uso personal sirve perfecto. No se puede subir a la Play Store así, pero no lo necesitas.
 

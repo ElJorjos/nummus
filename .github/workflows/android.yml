@@ -34,17 +34,6 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Poner la dirección del servidor
-        env:
-          SERVER_URL: ${{ secrets.SERVER_URL }}
-        run: |
-          if [ -z "$SERVER_URL" ]; then
-            echo "::error::Falta el secreto SERVER_URL. Créalo en Settings → Secrets and variables → Actions, con el valor http://tu-servidor:8000"
-            exit 1
-          fi
-          sed -i "s|__SERVER_URL__|$SERVER_URL|" capacitor.config.json
-          echo "Dirección del servidor puesta desde el secreto."
-
       - name: Instalar dependencias
         run: npm install --no-audit --no-fund
 

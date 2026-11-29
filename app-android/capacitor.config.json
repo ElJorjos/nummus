@@ -3,8 +3,9 @@
   "appName": "Nummus",
   "webDir": "www",
   "server": {
-    "url": "__SERVER_URL__",
-    "cleartext": true
+    "androidScheme": "http",
+    "cleartext": true,
+    "allowNavigation": ["*"]
   },
   "android": {
     "allowMixedContent": true,
