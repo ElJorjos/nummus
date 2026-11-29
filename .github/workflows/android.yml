@@ -1,0 +1,67 @@
+name: Compilar el APK de Nummus
+
+# Se puede lanzar a mano desde la pestaña «Actions» de GitHub, y se lanza solo
+# cuando cambia algo de la carpeta app-android.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'app-android/**'
+      - '.github/workflows/android.yml'
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app-android
+
+    steps:
+      - name: Traer el proyecto
+        uses: actions/checkout@v4
+
+      - name: Preparar Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Preparar Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Poner la dirección del servidor
+        env:
+          SERVER_URL: ${{ secrets.SERVER_URL }}
+        run: |
+          if [ -z "$SERVER_URL" ]; then
+            echo "::error::Falta el secreto SERVER_URL. Créalo en Settings → Secrets and variables → Actions, con el valor http://tu-servidor:8000"
+            exit 1
+          fi
+          sed -i "s|__SERVER_URL__|$SERVER_URL|" capacitor.config.json
+          echo "Dirección del servidor puesta desde el secreto."
+
+      - name: Instalar dependencias
+        run: npm install --no-audit --no-fund
+
+      - name: Crear el proyecto de Android
+        run: npx cap add android
+
+      - name: Poner el icono y la pantalla de inicio
+        run: npx capacitor-assets generate --android
+
+      - name: Copiar la configuración
+        run: npx cap sync android
+
+      - name: Compilar
+        working-directory: app-android/android
+        run: ./gradlew --no-daemon assembleDebug
+
+      - name: Guardar el APK para descargarlo
+        uses: actions/upload-artifact@v4
+        with:
+          name: nummus-apk
+          path: app-android/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error

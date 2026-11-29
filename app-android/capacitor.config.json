@@ -1,0 +1,13 @@
+{
+  "appId": "app.nummus.movil",
+  "appName": "Nummus",
+  "webDir": "www",
+  "server": {
+    "url": "__SERVER_URL__",
+    "cleartext": true
+  },
+  "android": {
+    "allowMixedContent": true,
+    "backgroundColor": "#1f6f5c"
+  }
+}

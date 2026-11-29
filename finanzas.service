@@ -1,0 +1,24 @@
+[Unit]
+Description=Finanzas personales
+After=network.target
+
+[Service]
+User=finanzas
+Group=finanzas
+WorkingDirectory=/opt/finanzas
+Environment=FINANZAS_DB=/opt/finanzas/data/finanzas.db
+# Variables opcionales (FINANZAS_COOKIE_SECURE=1, FINANZAS_PASSWORD=...) en este archivo:
+EnvironmentFile=-/opt/finanzas/.env
+# Cambia 127.0.0.1 por 0.0.0.0 si lo vas a abrir directo desde tu red local (sin proxy).
+ExecStart=/opt/finanzas/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000
+Restart=on-failure
+RestartSec=3
+
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/finanzas/data
+
+[Install]
+WantedBy=multi-user.target

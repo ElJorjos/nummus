@@ -1,0 +1,19 @@
+services:
+  finanzas:
+    build: .
+    restart: unless-stopped
+    # Por defecto solo escucha en el propio servidor (127.0.0.1) para ponerle HTTPS delante.
+    # Para abrirlo en tu red local sin proxy:  FINANZAS_BIND=0.0.0.0 docker compose up -d
+    ports:
+      - "${FINANZAS_BIND:-127.0.0.1}:${FINANZAS_PORT:-8000}:8000"
+    # Corre con tu usuario para poder escribir en ./data  (echo "FINANZAS_UID=$(id -u)" >> .env)
+    user: "${FINANZAS_UID:-1000}:${FINANZAS_GID:-1000}"
+    environment:
+      # Ponlo en 1 cuando lo sirvas por HTTPS (la cookie de sesión solo viajará cifrada)
+      FINANZAS_COOKIE_SECURE: "${FINANZAS_COOKIE_SECURE:-0}"
+      # Solo si lo sirves con otro nombre de host (proxy/dominio): FINANZAS_ALLOWED_ORIGINS: "https://finanzas.midominio.com"
+      # Opcional: crea el primer usuario (propietario) sin pasar por la pantalla de registro (si aún no hay usuarios)
+      # FINANZAS_USER: "admin"
+      # FINANZAS_PASSWORD: "cambia-esto-por-algo-largo"
+    volumes:
+      - ./data:/data
