@@ -273,6 +273,6 @@ Si ya tenías la app añadida a la pantalla de inicio del celular, quítala y vu
 
 El APK no lleva la app adentro: abre tu servidor por Tailscale. Así hay una sola base de datos, con cuentas compartidas, y gracias al modo sin conexión también sirve sin señal. Por eso solo hay que compilarlo una vez: los cambios de la app llegan al actualizar el servidor.
 
-El proyecto está en `app-android/` y lo compila GitHub en sus propias máquinas (`.github/workflows/android.yml`), así que no necesitas instalar el SDK de Android. El paso a paso, desde crear la cuenta de GitHub hasta instalar el APK en el celular, está en `GUIA-GITHUB.md`.
+El proyecto está en `app-android/` y lo compila GitHub en sus propias máquinas (`.github/workflows/android.yml`), así que no necesitas instalar el SDK de Android. El paso a paso, desde crear la cuenta de GitHub hasta instalar el APK en el celular, está en `GUIA-GITHUB.md`. Cada compilación publica además el APK como «release», con un enlace fijo de descarga que sirve sin cuenta de GitHub.
 
 La dirección del servidor no va en el código: se guarda como un secreto de GitHub llamado `SERVER_URL` y se inserta al compilar. Así el repositorio puede ser público sin publicar la dirección de tu red. Si falta el secreto, la compilación se detiene con un aviso.

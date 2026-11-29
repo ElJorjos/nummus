@@ -119,6 +119,18 @@ Si sale una equis roja, entra al paso que falló, copia el error y pásamelo.
 
 Para volver a compilar cuando quieras, sin cambiar nada: en Actions, elige el flujo a la izquierda y usa el botón **Run workflow**.
 
+## Compartir el APK con otras personas
+
+Los archivos de la pestaña Actions solo los puede bajar alguien con cuenta de GitHub. Por eso la receta, además, publica el APK como **release**, que sí deja un enlace de descarga directa:
+
+```
+https://github.com/TU-USUARIO/nummus/releases/latest/download/nummus.apk
+```
+
+Ese enlace es fijo: siempre apunta al último APK compilado, así que lo puedes mandar una vez por WhatsApp y sirve para siempre. Funciona sin cuenta de GitHub, siempre que el repositorio sea público.
+
+Ten presente que el APK lleva adentro la dirección de tu servidor. Es un nombre de Tailscale, que no existe fuera de tu red: quien lo instale sin estar en tu red solo verá la pantalla de «no pude conectarme». Si aun así prefieres que esa dirección no quede al alcance de cualquiera, deja el repositorio privado y pasa el archivo a mano.
+
 ## Paso 9. Instalarlo en el celular
 
 1. Pasa el `app-debug.apk` al teléfono (por cable, por Drive, o abriendo GitHub desde el celular).
