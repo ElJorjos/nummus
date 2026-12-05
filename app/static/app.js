@@ -27,7 +27,9 @@ const dayLabel = (iso) => {
   const [y, m, d] = iso.split('-').map(Number);
   return new Date(y, m - 1, d).toLocaleDateString('es-CO', { weekday: 'long', day: 'numeric', month: 'long' });
 };
-const KIND_LABEL = { banco: 'Banco', efectivo: 'Efectivo', billetera: 'Billetera digital (Nequi, Daviplata…)', tarjeta: 'Tarjeta de crédito', ahorro: 'Ahorros', otro: 'Otra' };
+const KIND_LABEL = { banco: 'Banco', efectivo: 'Efectivo', billetera: 'Billetera digital (Nequi, Daviplata…)', tarjeta: 'Tarjeta de crédito', ahorro: 'Ahorros', deuda: 'Préstamo o deuda', otro: 'Otra' };
+/* Las deudas no son plata tuya: van en su propio apartado y no suman al total. */
+const esDeuda = (a) => a && a.kind === 'deuda';
 
 /** Misma lógica que el servidor: acepta 45000, 45.000, 45.000,50 o 1,234.56 */
 function parseMoney(raw) {
@@ -181,7 +183,7 @@ const S = {
   month: curMonth(), me: null, accounts: [], cats: [], tok: 0, charts: [],
   scope: store.get('scope') === 'shared' ? 'shared' : 'private', pigs: {},
   f: { q: '', account: '', cat: '', kind: '', all: false },
-  items: [], total: 0, imp: null, lots: [], open: new Set(['acc']), sel: null, shortcuts: [],
+  items: [], total: 0, imp: null, lots: [], open: new Set(['acc']), sel: null, shortcuts: [], openReg: false,
   prefs: { palette: 'bosque', mode: 'auto', anim: 1 },
 };
 const catById = (id) => S.cats.find((c) => c.id === id);
@@ -193,7 +195,7 @@ const HEX = /^#[0-9a-fA-F]{6}$/;
 const safeColor = (c, fallback = '#8a948e') => (HEX.test(c || '') ? c : fallback);
 /* Iconos: burbuja de color con el dibujo de la categoría o de la cuenta. */
 const catBubble = (c, cls = '') => `<span class="ico ${cls}" style="--c:${safeColor(c && c.color)}">${IC.svg(IC.catIconName(c))}</span>`;
-const accBubble = (a, cls = '') => `<span class="ico acc ${cls}">${IC.svg(IC.accIconName(a))}</span>`;
+const accBubble = (a, cls = '') => `<span class="ico acc ${esDeuda(a) ? 'debt' : ''} ${cls}">${IC.svg(IC.accIconName(a))}</span>`;
 
 /* ════════════════ apariencia (paleta, modo, animación) ════════════════ */
 const PALETTES = [
@@ -427,7 +429,9 @@ function authScreen(mode, ctx = {}) {
   const setup = mode === 'setup', reg = mode === 'register', login = mode === 'login';
   let lead = 'Ingresa con tu usuario y contraseña.';
   if (setup) lead = 'Serás el propietario: podrás invitar a otras personas y compartir cuentas con ellas. Elige un usuario y una contraseña de al menos 8 caracteres.';
-  if (reg) lead = `${ctx.inviter || 'Alguien'} te invitó a usar Nummus. Tus finanzas serán solo tuyas: únicamente se comparten las cuentas que tú aceptes compartir.`;
+  if (reg) lead = ctx.code
+    ? `${ctx.inviter || 'Alguien'} te invitó a usar Nummus. Tus finanzas serán solo tuyas: únicamente se comparten las cuentas que tú aceptes compartir.`
+    : 'Tus finanzas serán solo tuyas: únicamente se comparten las cuentas que tú aceptes compartir.';
   if (login && ctx.joinAccount) lead = `Inicia sesión para unirte a la cuenta «${ctx.joinAccount}» que ${ctx.inviter || 'alguien'} compartió contigo.`;
   $('#app').innerHTML = `<div class="auth"><form class="card auth-card" id="auth-form">
     <div class="brand"><span class="logo">${LOGO}</span><b>Nummus</b></div>
@@ -441,7 +445,13 @@ function authScreen(mode, ctx = {}) {
     ${login ? '' : '<label class="field">Repite la contraseña<input class="input" type="password" id="pw2" required minlength="8" autocomplete="new-password"></label>'}
     <p class="form-error" id="auth-err" role="alert"></p>
     <button class="btn btn-primary block">${login ? 'Entrar' : 'Crear y entrar'}</button>
+    ${login && !ctx.joinAccount && S.openReg ? '<button type="button" class="btn block" id="crear-usuario">Crear una cuenta nueva</button>' : ''}
+    ${login && !ctx.joinAccount ? '<button type="button" class="btn btn-ghost block" id="tengo-codigo">Tengo un código</button>' : ''}
   </form></div>`;
+  const tc = $('#tengo-codigo');
+  if (tc) tc.addEventListener('click', codeScreen);
+  const cu = $('#crear-usuario');
+  if (cu) cu.addEventListener('click', () => authScreen('register', {}));
   $(login ? '#un' : '#dn').focus();
   $('#auth-form').addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -456,7 +466,7 @@ function authScreen(mode, ctx = {}) {
       if (login) sessionToken.set((await api('/auth/login', { method: 'POST', body: { username, password: pw } }) || {}).token);
       else if (setup) sessionToken.set((await api('/auth/setup', { method: 'POST', body: { username, display_name: $('#dn').value.trim(), password: pw, email: $('#em').value.trim() } }) || {}).token);
       else {
-        sessionToken.set((await api('/auth/register', { method: 'POST', body: { code: ctx.code, username, display_name: $('#dn').value.trim(), password: pw, email: $('#em').value.trim() } }) || {}).token);
+        sessionToken.set((await api('/auth/register', { method: 'POST', body: { code: ctx.code || '', username, display_name: $('#dn').value.trim(), password: pw, email: $('#em').value.trim() } }) || {}).token);
         history.replaceState(null, '', '#/resumen'); // el código ya se usó
       }
       await boot();
@@ -464,8 +474,36 @@ function authScreen(mode, ctx = {}) {
   });
 }
 
+/* Para quien fue invitado y abre la app directamente: el código del enlace no llega,
+   así que aquí se puede escribir a mano. */
+function codeScreen() {
+  closeSheet();
+  $('#app').innerHTML = `<div class="auth"><form class="card auth-card" id="code-form">
+    <div class="brand"><span class="logo">${LOGO}</span><b>Nummus</b></div>
+    <h1>Tengo un código</h1>
+    <p class="muted">Escribe el código de invitación que te pasaron. Sirve tanto para crear tu usuario como para unirte a una cuenta compartida.</p>
+    <label class="field">Código<input class="input" id="inv-code" required autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Pégalo aquí"></label>
+    <p class="form-error" id="code-err" role="alert"></p>
+    <button class="btn btn-primary block">Continuar</button>
+    <button type="button" class="btn btn-ghost block" id="code-back">Volver</button>
+  </form></div>`;
+  $('#inv-code').focus();
+  $('#code-back').addEventListener('click', () => authScreen('login'));
+  $('#inv-code').placeholder = 'Pégalo aquí';
+  $('#code-form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    // Acepta también que peguen el enlace completo en vez del código suelto.
+    const bruto = $('#inv-code').value.trim();
+    const code = (bruto.match(/code=([A-Za-z0-9-]+)/) || [null, bruto])[1];
+    if (!code) { $('#code-err').textContent = 'Escribe el código'; return; }
+    history.replaceState(null, '', '#/unirse?code=' + encodeURIComponent(code));
+    boot();   // boot ya sabe qué hacer con el código, y avisa si no sirve
+  });
+}
+
 async function boot() {
   const st = await api('/auth/state');
+  S.openReg = !!st.open_registration;
   if (!st.configured) return authScreen('setup');
   if (!st.authenticated) {
     const code = inviteFromHash();
@@ -584,9 +622,13 @@ VIEWS.resumen = async function () {
   if (tok !== S.tok) return;
   const empty = d.income === 0 && d.expense === 0;
   const totalExp = d.expense_by_category.reduce((a, c) => a + c.total, 0);
-  /* Saldo real de las cuentas del ámbito que se está viendo (no depende del mes elegido). */
-  const sum = (f) => d.accounts.filter(f).reduce((t, a) => t + a.balance, 0);
+  /* Saldo real de las cuentas del ámbito que se está viendo (no depende del mes elegido).
+     Los préstamos y deudas van aparte: no son plata disponible. */
+  const cuentas = d.accounts.filter((a) => !esDeuda(a));
+  const deudas = d.accounts.filter(esDeuda);
+  const sum = (f) => cuentas.filter(f).reduce((t, a) => t + a.balance, 0);
   const totalBal = sum(() => true), aFavor = sum((a) => a.balance > 0), deuda = -sum((a) => a.balance < 0);
+  const totalDebo = deudas.reduce((t, a) => t + Math.min(a.balance, 0), 0);
   const catLink = (c) => `#/movimientos?cat=${c.id ?? 'none'}&month=${d.month}&kind=gasto`;
   const shared = scope === 'shared';
   const sharedNote = shared ? `<div class="banner info" role="note"><span>Estás viendo solo las cuentas compartidas. Tus cuentas privadas no aparecen aquí.</span></div>` : '';
@@ -623,9 +665,22 @@ VIEWS.resumen = async function () {
     }).join('')}</div>`;
 
   const accounts = `<div class="card span-5 flush"><div style="padding:18px 18px 4px"><h3 class="card-title">${shared ? 'Lo que hay en las cuentas compartidas' : 'Lo que tienes en cada cuenta'}</h3></div>
-    ${d.accounts.map((a) => `<div class="row" style="cursor:default">${accBubble(a)}<span class="row-main"><span class="row-title">${esc(a.name)}</span><span class="row-sub">${esc(accSub(a, false))}</span></span><span class="amt ${a.balance < 0 ? '' : 'pos'}">${a.balance < 0 ? '−' : ''}${money(Math.abs(a.balance))}</span></div>`).join('')}
-    ${d.accounts.length > 1 ? `<div class="total-row"><span><b>Total</b>${deuda ? `<small>A favor ${money(aFavor)} · Deudas ${money(deuda)}</small>` : ''}${!shared && hasShared() ? '<small>Sin contar las cuentas compartidas</small>' : ''}</span>
+    ${cuentas.map((a) => `<div class="row" style="cursor:default">${accBubble(a)}<span class="row-main"><span class="row-title">${esc(a.name)}</span><span class="row-sub">${esc(accSub(a, false))}</span></span><span class="amt ${a.balance < 0 ? '' : 'pos'}">${a.balance < 0 ? '−' : ''}${money(Math.abs(a.balance))}</span></div>`).join('')}
+    ${cuentas.length > 1 ? `<div class="total-row"><span><b>Total</b>${deuda ? `<small>A favor ${money(aFavor)} · Deudas ${money(deuda)}</small>` : ''}${!shared && hasShared() ? '<small>Sin contar las cuentas compartidas</small>' : ''}</span>
       <b class="amt ${totalBal < 0 ? '' : 'pos'}">${totalBal < 0 ? '−' : ''}${money(Math.abs(totalBal))}</b></div>` : ''}</div>`;
+
+  /* Apartado de deudas: cuánto falta por pagar y un botón para abonar desde otra cuenta. */
+  const cardDeudas = deudas.length ? `<div class="card span-5 flush deudas-card">
+    <div class="acc-total">
+      <h3 class="card-title">Lo que debes</h3>
+      <div class="stat-value neg">${money(Math.abs(totalDebo))}</div>
+      <small class="muted">${deudas.length === 1 ? 'Un préstamo pendiente' : `${deudas.length} préstamos pendientes`} · no se descuenta de lo que tienes</small>
+    </div>
+    ${deudas.map((a) => `<div class="row deuda-row" style="cursor:default">${accBubble(a)}
+      <span class="row-main"><span class="row-title">${esc(a.name)}</span>
+        <span class="row-sub">${a.balance < 0 ? 'Te falta por pagar' : a.balance > 0 ? 'Pagaste de más' : 'Saldada'}</span></span>
+      <span class="deuda-end"><span class="amt ${a.balance < 0 ? 'neg' : 'pos'}">${money(Math.abs(a.balance))}</span>
+        ${a.balance < 0 ? `<button class="btn" data-pagar="${a.id}">Pagar</button>` : ''}</span></div>`).join('')}</div>` : '';
 
   const more = !empty ? `<details class="card fold span-12" id="more-charts"><summary><h3>Ver más detalle</h3></summary>
       <div style="padding:0 16px 16px"><h4 class="sub">Ingresos y gastos de los últimos 6 meses</h4><div class="chart-box"><canvas id="c-trend" role="img" aria-label="Ingresos y gastos por mes"></canvas></div>
@@ -646,12 +701,13 @@ VIEWS.resumen = async function () {
         `<span class="delta">${esc(shared ? 'En las cuentas compartidas' : 'En total en tus cuentas')}${empty ? '' : net >= 0 ? ` · este mes te sobraron ${money(net)}` : ` · este mes gastaste ${money(-net)} de más`}</span>`,
         totalBal < 0 ? '' : 'pos')}
     </div>`) + `
-    <div class="dash">${empty ? welcome : donut + budgets}${d.accounts.length && !empty ? accounts : ''}${more}</div>`;
+    <div class="dash">${empty ? welcome : donut + budgets}${cuentas.length && !empty ? accounts : ''}${cardDeudas}${more}</div>`;
   bindHead(VIEWS.resumen);
   $$('[data-add]', v).forEach((b) => b.addEventListener('click', () => txnModal()));
   $$('[data-q]', v).forEach((b) => b.addEventListener('click', () => txnModal(null, { kind: b.dataset.q })));
   $$('[data-qc]', v).forEach((b) => b.addEventListener('click', () => txnModal(null, { kind: 'gasto', category_id: +b.dataset.qc })));
   const qtr = $('#q-tr', v); if (qtr) qtr.addEventListener('click', () => transferModal());
+  $$('[data-pagar]', v).forEach((b) => b.addEventListener('click', () => transferModal(null, { to: +b.dataset.pagar })));
   $$('[data-sc]', v).forEach((b) => b.addEventListener('click', () => useShortcut(+b.dataset.sc, b)));
   const stepAcc = $('[data-step="acc"]', v);
   if (stepAcc) stepAcc.addEventListener('click', () => accountModal());
@@ -1044,8 +1100,12 @@ function transferModal(tr, preset = {}) {
   const editing = !!tr;
   const accs = S.accounts.filter((a) => !a.archived || (tr && [tr.from_account_id, tr.to_account_id].includes(a.id)));
   if (accs.length < 2) { toast('Necesitas al menos dos cuentas para transferir', true); return; }
-  const from = tr ? tr.from_account_id : (+store.get('lastAcc') || accs[0].id);
-  const to = tr ? tr.to_account_id : (accs.find((a) => a.id !== from) || accs[0]).id;
+  let from = tr ? tr.from_account_id : (preset.from || +store.get('lastAcc') || accs[0].id);
+  let to = tr ? tr.to_account_id : (preset.to || (accs.find((a) => a.id !== from) || accs[0]).id);
+  if (from === to) {  // al pagar una deuda, el origen no puede ser ella misma
+    const otra = accs.find((a) => a.id !== to && !esDeuda(a)) || accs.find((a) => a.id !== to);
+    if (otra) from = otra.id;
+  }
   const grid = (id, sel, label) => `<div class="field"><span class="lbl">${label}</span><input type="hidden" id="${id}" value="${sel}"><div class="pickgrid acc" data-grid="${id}" role="group" aria-label="${label}">${accs.map((a) => `<button type="button" class="pick ${a.id === sel ? 'on' : ''}" data-id="${a.id}" aria-pressed="${a.id === sel}">${accBubble(a)}<span>${esc(accLabel(a))}</span></button>`).join('')}</div></div>`;
 
   openSheet(editing ? 'Editar transferencia' : 'Transferir entre mis cuentas', `<form id="trf" novalidate>
@@ -1682,9 +1742,11 @@ VIEWS.ajustes = async function () {
   const v = $('#view');
   v.innerHTML = pageHead('Ajustes') + '<div class="loading">Cargando…</div>';
   const owner = isOwner();
-  const [rules, users, invites, bk] = await Promise.all([
-    api('/rules'), owner ? api('/users') : Promise.resolve([]), api('/invites'), owner ? api('/backup') : Promise.resolve(null), loadMeta(),
+  const [rules, users, invites, bk, reg] = await Promise.all([
+    api('/rules'), owner ? api('/users') : Promise.resolve([]), api('/invites'), owner ? api('/backup') : Promise.resolve(null),
+    owner ? api('/settings/registro-abierto').catch(() => ({ open: false })) : Promise.resolve({ open: false }), loadMeta(),
   ]);
+  const regAbierto = !!reg.open;
   if (tok !== S.tok) return;
   const act = S.accounts.filter((a) => !a.archived), arch = S.accounts.filter((a) => a.archived);
   const accRow = (a) => `<button class="row" data-acc="${a.id}">${accBubble(a)}<span class="row-main"><span class="row-title">${esc(a.name)}${a.archived ? ' (archivada)' : ''}</span><span class="row-sub">${esc(accSub(a, true))}</span></span><span class="amt">${a.balance < 0 ? '−' : ''}${money(Math.abs(a.balance))}</span></button>`;
@@ -1718,7 +1780,10 @@ VIEWS.ajustes = async function () {
       ${users.map((u) => `<div class="row" style="cursor:default"><i class="dot" style="background:${u.disabled ? 'var(--line)' : 'var(--accent)'}"></i><span class="row-main"><span class="row-title">${esc(u.display_name)}${u.role === 'owner' ? ' · tú (administrador)' : ''}${u.disabled ? ' · desactivado' : ''}</span><span class="row-sub">@${esc(u.username)}${u.email ? ' · ' + esc(u.email) : ''}</span></span>
         <span class="row-actions">${u.role === 'owner' ? '' : `<button class="btn btn-ghost" data-reset="${u.id}">Nueva contraseña</button><button class="btn btn-ghost" data-toggle="${u.id}" data-off="${u.disabled ? 0 : 1}">${u.disabled ? 'Activar' : 'Desactivar'}</button>`}</span></div>`).join('')}
       ${userInvites.length ? `<div class="group-title">Invitaciones pendientes</div>${userInvites.map((i) => `<div class="rule-row"><span class="grow muted">Persona nueva · vence el ${esc(fmtExpires(i.expires_at))}</span><button class="btn btn-ghost" data-inv-del="${i.id}">Revocar</button></div>`).join('')}` : ''}
-      <div class="actions" style="padding:8px 16px 16px"><button class="btn btn-primary" id="inv-user">+ Invitar a una persona</button></div>`, `<span class="count">${users.length}</span>`) : ''}
+      <div class="actions" style="padding:8px 16px 16px"><button class="btn btn-primary" id="inv-user">+ Invitar a una persona</button></div>
+      <hr class="sep" style="margin:0 16px">
+      <div class="kv" style="padding:12px 16px 16px"><span>Cualquiera puede crear su usuario<small class="muted" style="display:block;font-weight:400">${regAbierto ? 'Activado: quien alcance tu servidor puede registrarse sin invitación. Como solo se llega por tu red de Tailscale, basta con que agregues a la persona ahí.' : 'Desactivado: solo entra quien reciba una invitación tuya.'}</small></span>
+        <button type="button" class="btn" id="reg-toggle">${regAbierto ? 'Desactivar' : 'Activar'}</button></div>`, `<span class="count">${users.length}</span>`) : ''}
     ${fold('sc', 'Atajos rápidos', `<p class="muted" style="${pad}">Gastos que repites siempre. Aparecen en Inicio y con un toque quedan anotados con la fecha de hoy; el aviso te deja deshacerlo.</p>
       ${S.shortcuts.map((x) => `<div class="row" style="cursor:default">${catBubble({ name: x.category_name, color: x.category_color, icon: x.category_icon, kind: 'gasto' })}
         <span class="row-main"><span class="row-title">${esc(x.label)}</span><span class="row-sub">${money(x.amount)} · ${esc(x.category_name || 'sin categoría')} · ${esc(x.account_name)}</span></span>
@@ -1766,6 +1831,13 @@ VIEWS.ajustes = async function () {
 
   $$('#set-root details.fold').forEach((d) => d.addEventListener('toggle', () => { const id = d.id.replace('fold-', ''); if (d.open) S.open.add(id); else S.open.delete(id); }));
   $('#help').addEventListener('click', helpModal);
+  const rt = $('#reg-toggle');
+  if (rt) rt.addEventListener('click', async () => {
+    const nuevo = !regAbierto;
+    if (nuevo && !confirm('¿Permitir que cualquiera que alcance tu servidor cree su usuario, sin invitación?\n\nSolo se llega por tu red de Tailscale, así que en la práctica podrán hacerlo quienes tú agregues a esa red.')) return;
+    try { await api('/settings/registro-abierto', { method: 'PUT', body: { open: nuevo } }); toast(nuevo ? 'Cualquiera puede crear su usuario' : 'Solo por invitación'); VIEWS.ajustes(); }
+    catch (e) { toast(e.message, true); }
+  });
   $('#palettes').addEventListener('click', (e) => {
     const b = e.target.closest('[data-pal]'); if (!b) return;
     savePrefs({ palette: b.dataset.pal }); $$('[data-pal]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
@@ -1910,7 +1982,7 @@ async function accountModal(a) {
   if (editing && !asMember) { try { pending = (await api('/invites')).filter((i) => i.account_id === a.id); } catch { pending = []; } }
   const creator = editing ? (a.members || []).find((m) => m.role === 'owner') : null;
 
-  const quick = editing ? '' : `<div class="chips" id="a-quick" aria-label="Atajos">${[['Efectivo', 'efectivo'], ['Nequi', 'billetera'], ['Daviplata', 'billetera'], ['Tarjeta de crédito', 'tarjeta'], ['Cuenta de ahorros', 'banco']].map(([n, k]) => `<button type="button" class="chip" data-n="${esc(n)}" data-k="${k}">${esc(n)}</button>`).join('')}</div>`;
+  const quick = editing ? '' : `<div class="chips" id="a-quick" aria-label="Atajos">${[['Efectivo', 'efectivo'], ['Nequi', 'billetera'], ['Daviplata', 'billetera'], ['Tarjeta de crédito', 'tarjeta'], ['Cuenta de ahorros', 'banco'], ['Préstamo que me hicieron', 'deuda']].map(([n, k]) => `<button type="button" class="chip" data-n="${esc(n)}" data-k="${k}">${esc(n)}</button>`).join('')}</div>`;
   const form = `<form id="af">${quick}
     <label class="field">Nombre<input class="input" id="a-name" maxlength="60" required value="${esc(a ? a.name : '')}" placeholder="Ej: Bancolombia ahorros, Nequi, Efectivo"></label>
     <div class="row2"><label class="field">Tipo<select class="select" id="a-kind">${Object.entries(KIND_LABEL).map(([k, l]) => `<option value="${k}" ${a && a.kind === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>

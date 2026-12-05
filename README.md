@@ -222,6 +222,22 @@ Dos formas de hacerlo bien:
 
 Ojo con Daviplata: el extracto muestra aparte el saldo de los bolsillos, que no entra en el «Nuevo saldo».
 
+## Préstamos y deudas
+
+Cuando alguien te presta plata, esa plata no es tuya: la debes. Por eso hay un tipo de cuenta aparte.
+
+**Crear la deuda** (una vez por persona): Más → Mis cuentas → **+ Nueva cuenta**, atajo **«Préstamo que me hicieron»**, y le pones el nombre de quien te prestó. Saldo inicial 0.
+
+**Cuando te prestan**: toca **+** → **Transferir**. Sale de la cuenta del préstamo, entra a donde haya caído la plata (Efectivo, Nequi, el banco…).
+
+**Cuando pagas**: en Inicio, en el apartado **«Lo que debes»**, el botón **Pagar** abre la transferencia ya apuntando a esa deuda; solo eliges con qué cuenta pagas y cuánto. La deuda se va achicando hasta cero.
+
+Las deudas van en su propio apartado, con su color, y **no se suman a «Te queda hoy» ni al total de tus cuentas**: ahí solo aparece la plata de la que dispones. En «Lo que debes» ves el total pendiente y cuánto falta en cada una.
+
+Como son transferencias, ni el préstamo cuenta como ingreso ni el pago como gasto, que es lo correcto: lo que gastes con esa plata ya se registra por su lado.
+
+Al revés funciona igual: si tú prestas, creas la cuenta de esa persona y transfieres hacia ella. Queda en positivo, que es lo que te deben, y aparece entre tus cuentas normales.
+
 ## El total de tus cuentas
 
 En Inicio, el tercer recuadro, «Te queda hoy», muestra **el saldo real de tus cuentas ahora**, no la diferencia del mes; esa diferencia va debajo, en letra pequeña. El número no cambia al moverte de mes, porque es lo que tienes hoy.
@@ -260,6 +276,25 @@ La app se puede abrir y usar sin señal. Funciona así:
 - Si el servidor rechaza alguno al enviarlo (por ejemplo, porque borraste la cuenta), el aviso lo marca como «con error» y puedes verlo y quitarlo de la cola.
 
 Esto sirve igual en el navegador del celular y dentro de la app de Android, porque es la misma página.
+
+## Quién puede crear un usuario
+
+Por defecto solo entra quien reciba una invitación tuya. El propietario puede cambiarlo en Más → **Personas** → **«Cualquiera puede crear su usuario»**.
+
+Con eso activado, cualquiera que alcance el servidor se registra solo, sin invitación: en la pantalla de entrar le aparece **«Crear una cuenta nueva»**. Como al servidor solo se llega por tu red de Tailscale, en la práctica pueden hacerlo las personas que tú agregues a esa red, y tu único trabajo es agregarlas ahí.
+
+Piénsalo antes de activarlo si algún día publicas la app fuera de Tailscale (con Funnel o abriendo un puerto): ahí sí podría registrarse cualquiera de internet. Siempre puedes desactivarlo, y desactivar usuarios desde la misma pantalla.
+
+Las **cuentas compartidas** siguen pidiendo código en cualquier caso: nadie ve tus cuentas sin que tú lo invites.
+
+## Invitar a alguien
+
+En Más → Personas → «+ Invitar persona» sale un enlace y un código. Hay dos caminos y conviene saber cuál dar:
+
+- **El enlace** sirve si la persona lo abre en el navegador del celular o del PC, con Tailscale conectado. Ahí se crea su usuario.
+- **El código** es para quien ya tiene la app de Android instalada: el enlace no entra dentro del APK, porque la app siempre arranca en su propia pantalla. En la pantalla de entrar hay un botón **«Me invitaron · tengo un código»** donde lo escribe (también acepta que peguen el enlace completo).
+
+Lo mismo vale para unirse a una cuenta compartida.
 
 ## La sesión dentro de la app de Android
 

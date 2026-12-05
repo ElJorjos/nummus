@@ -315,7 +315,11 @@ class LoginIn(BaseModel):
 
 
 class RegisterIn(SetupIn):
-    code: str = Field(max_length=100)
+    code: str = Field(default="", max_length=100)   # vacío si el registro está abierto
+
+
+class OpenRegIn(BaseModel):
+    open: bool
 
 
 class ProfileIn(BaseModel):
@@ -363,7 +367,7 @@ class RedeemIn(BaseModel):
 
 class AccountIn(BaseModel):
     name: str = Field(min_length=1, max_length=60)
-    kind: Literal["banco", "efectivo", "billetera", "tarjeta", "ahorro", "otro"] = "banco"
+    kind: Literal["banco", "efectivo", "billetera", "tarjeta", "ahorro", "deuda", "otro"] = "banco"
     initial_balance: float = Field(default=0, ge=-1e12, le=1e12)
     archived: bool = False
 
@@ -477,11 +481,36 @@ def _set_session(con, response: Response, user) -> str:
     return token
 
 
+OPEN_REG_KEY = "registro_abierto"
+
+
+def _open_registration(con) -> bool:
+    """¿Cualquiera que alcance el servidor puede crearse un usuario? Lo decide el propietario."""
+    r = con.execute("SELECT value FROM settings WHERE key=?", (OPEN_REG_KEY,)).fetchone()
+    return bool(r) and r["value"] == "1"
+
+
 @app.get("/api/auth/state")
 def auth_state(request: Request):
     with db() as con:
         u = A.user_from_token(con, _session_token(request))
-        return {"configured": A.has_users(con), "authenticated": bool(u), "user": public_user(u) if u else None}
+        return {"configured": A.has_users(con), "authenticated": bool(u),
+                "open_registration": _open_registration(con), "user": public_user(u) if u else None}
+
+
+@app.get("/api/settings/registro-abierto")
+def get_open_registration(user: dict = Depends(current_user)):
+    with db() as con:
+        return {"open": _open_registration(con)}
+
+
+@app.put("/api/settings/registro-abierto")
+def set_open_registration(body: OpenRegIn, _owner: dict = Depends(owner_only)):
+    with db() as con:
+        con.execute("INSERT INTO settings(key, value) VALUES (?,?) "
+                    "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                    (OPEN_REG_KEY, "1" if body.open else "0"))
+    return {"open": body.open}
 
 
 @app.post("/api/auth/setup")
@@ -696,19 +725,23 @@ def redeem_invite(body: RedeemIn, user: dict = Depends(current_user)):
 
 @app.post("/api/auth/register")
 def auth_register(body: RegisterIn, request: Request, response: Response):
-    """Crear un usuario nuevo con un código de invitación del propietario."""
+    """Crear un usuario nuevo: con invitación del propietario, o libremente si él lo permitió."""
     ip = _client_ip(request)
     _blocked(invite_limiter, ip)
     with db() as con:
-        inv = _find_invite(con, body.code)
+        abierto = _open_registration(con)
+        inv = _find_invite(con, body.code) if body.code else None
         if not inv or inv["kind"] != "user":
-            invite_limiter.fail(ip)
-            raise HTTPException(400, "Invitación inválida, vencida o ya usada")
+            if not (abierto and not body.code):
+                invite_limiter.fail(ip)
+                raise HTTPException(400, "Invitación inválida, vencida o ya usada")
+            inv = None
         uid = create_user(con, body.username, body.display_name, body.password, "member", body.email)
-        used = con.execute("UPDATE invites SET used_by=?, used_at=datetime('now') WHERE id=? AND used_by IS NULL",
-                           (uid, inv["id"]))
-        if used.rowcount != 1:
-            raise HTTPException(400, "Invitación inválida, vencida o ya usada")
+        if inv:
+            used = con.execute("UPDATE invites SET used_by=?, used_at=datetime('now') WHERE id=? AND used_by IS NULL",
+                               (uid, inv["id"]))
+            if used.rowcount != 1:
+                raise HTTPException(400, "Invitación inválida, vencida o ya usada")
         token = _set_session(con, response, con.execute("SELECT * FROM users WHERE id=?", (uid,)).fetchone())
     return {"ok": True, "token": token}
 

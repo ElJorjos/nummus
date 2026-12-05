@@ -35,6 +35,7 @@
     tools: '<path d="M14.7 6.3a4 4 0 0 0 5 5L21 12.6 12.6 21a2.2 2.2 0 0 1-3.1-3.1L17.9 9.5z"/><path d="M6.5 3.5l3 3-3 3-3-3z"/>',
     doc: '<path d="M6 2h8l5 5v15H6z"/><path d="M14 2v5h5M9 13h7M9 17h5"/>',
     star: '<path d="M12 3l2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9z"/>',
+    debt: '<rect x="2.5" y="7" width="19" height="10" rx="2.5"/><path d="M6.5 12h9M12.8 9.2l3 2.8-3 2.8"/>',
     music: '<path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/>',
   };
   const svg = (name) => `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">${P[name] || P.tag}</svg>`;
@@ -64,7 +65,7 @@
   const accIconName = (a) => {
     const n = plain(a && a.name);
     if (/nequi|daviplata|dale|movii|billetera/.test(n)) return 'phone';
-    return { efectivo: 'cash', billetera: 'phone', banco: 'bank', tarjeta: 'card', ahorro: 'coins' }[a && a.kind] || 'wallet';
+    return { efectivo: 'cash', billetera: 'phone', banco: 'bank', tarjeta: 'card', ahorro: 'coins', deuda: 'debt' }[a && a.kind] || 'wallet';
   };
     /* Iconos que se pueden elegir a mano (las flechas de la interfaz no van en la lista). */
   const pickable = Object.keys(P).filter((k) => !['down', 'up', 'plus'].includes(k));
