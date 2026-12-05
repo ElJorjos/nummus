@@ -299,6 +299,14 @@ label.lbl, .field { display: flex; flex-direction: column; gap: 6px; font-size: 
 .nav-user .who b, .nav-user .who small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nav-user .who small { color: var(--muted); font-size: 12px; }
 .row-actions { display: flex; gap: 4px; flex-wrap: wrap; justify-content: flex-end; align-items: center; }
+/* En pantallas angostas los botones de la fila se bajan a su propia linea:
+   si no, se comen todo el ancho y el nombre queda invisible. */
+@media (max-width: 560px) {
+  .row > .row-actions:not(:empty) { grid-column: 1 / -1; justify-content: flex-start; margin-top: 4px; }
+  .row:has(> .row-actions:not(:empty)) { row-gap: 2px; }
+  .kv:has(> button) { flex-wrap: wrap; }
+  .kv:has(> button) > button { margin-left: auto; }
+}
 .input.code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 18px; letter-spacing: .12em; text-transform: uppercase; }
 hr.sep { border: 0; border-top: 1px solid var(--line); margin: 16px 0; }
 h3.sub { font-size: 14px; font-weight: 650; margin-bottom: 6px; }
