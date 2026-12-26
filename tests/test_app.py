@@ -111,7 +111,8 @@ def tx(c, account_id, amount, desc, date="2026-10-05", cat=None):
     return r.json()["id"]
 
 
-PREFS = {"palette": "bosque", "mode": "auto", "anim": 1, "custom": None, "size": "normal", "corners": "suave"}
+PREFS = {"palette": "bosque", "mode": "auto", "anim": 1, "custom": None, "size": "normal", "corners": "suave",
+         "mine": [], "font": "sistema", "btns": "auto", "dense": "normal", "menu": "texto", "glow": 0, "tint": 0, "glass": 0}
 
 
 # ───────────────────────────── un solo usuario: flujo completo
@@ -504,6 +505,71 @@ def test_savings():
         assert a.delete(f"/api/savings/{gid}").status_code == 200 and a.get("/api/savings").json() == []
 
 
+def test_savings_with_accounts():
+    fresh()
+    with TestClient(app) as a, TestClient(app) as b:
+        setup_owner(a)
+        make_member(a, b, "bruno", "Bruno")
+        new = lambda n, k, s=0: a.post("/api/accounts", json={"name": n, "kind": k, "initial_balance": s}).json()["id"]
+        nequi, cash2, debt = new("Nequi", "billetera", 500000), new("Caja", "efectivo", 100000), new("Le debo", "deuda")
+        bal = lambda i: next(x["balance"] for x in a.get("/api/accounts").json() if x["id"] == i)
+        ajena = b.post("/api/accounts", json={"name": "De Bruno", "kind": "banco"}).json()["id"]
+        G = {"name": "Viaje", "target": 300000}
+        assert a.post("/api/savings", json={**G, "place": "bolsillo"}).status_code == 400
+        assert a.post("/api/savings", json={**G, "place": "bolsillo", "place_account_id": ajena}).status_code == 404
+        assert a.post("/api/savings", json={**G, "place": "bolsillo", "place_account_id": debt}).status_code == 400
+        assert a.post("/api/savings", json={**G, "place": "otro"}).status_code == 400
+        gid = a.post("/api/savings", json={**G, "place": "bolsillo", "place_account_id": nequi}).json()["id"]
+        goal = lambda: a.get("/api/savings").json()[0]
+        assert goal()["place"] == "bolsillo" and goal()["place_name"] == "Nequi"
+        assert a.put(f"/api/savings/{gid}", json=G).status_code == 200 and goal()["place"] == "bolsillo"  # sin mandarlo, no se pierde
+        E = f"/api/savings/{gid}/entries"
+        # el abono baja la cuenta y no es gasto
+        assert a.post(E, json={"amount": 200000, "date": "2026-10-05", "account_id": nequi}).json()["saved"] == 200000
+        assert bal(nequi) == 300000
+        s = a.get("/api/summary?month=2026-10").json()
+        assert s["expense"] == 0 and s["income"] == 0 and s["saved_apart"] == 200000
+        # el retiro entra a otra cuenta
+        assert a.post(E, json={"amount": -50000, "date": "2026-10-06", "account_id": cash2}).json()["saved"] == 150000
+        assert bal(cash2) == 150000 and a.get("/api/summary?month=2026-10").json()["income"] == 0
+        # cuentas que no valen: nada queda a medias
+        for bad, code in ((ajena, 404), (debt, 400), (9999, 404)):
+            assert a.post(E, json={"amount": 1000, "account_id": bad}).status_code == code
+        assert goal()["saved"] == 150000
+        lst = a.get("/api/transactions?month=2026-10").json()
+        assert lst["expense"] == 0 and lst["income"] == 0 and lst["total"] == 2
+        txs = {t["description"]: t for t in a.get("/api/transactions?month=2026-10").json()["items"]}
+        dep, ret = txs["Ahorro: Viaje"], txs["Retiro de ahorro: Viaje"]
+        assert dep["goal_id"] == gid
+        # no se edita suelto ni se vuelve gasto
+        assert a.put(f"/api/transactions/{dep['id']}", json={"date": "2026-10-05", "amount": -1, "account_id": nequi}).status_code == 400
+        gasto = next(c["id"] for c in a.get("/api/categories").json() if c["kind"] == "gasto")
+        a.post("/api/transactions/categorize", json={"ids": [dep["id"]], "category_id": gasto})
+        assert a.get("/api/summary?month=2026-10").json()["expense"] == 0
+        # borrar el abono dejaría la meta en negativo: no se puede, y no cambia nada
+        assert a.delete(f"/api/transactions/{dep['id']}").status_code == 400
+        assert a.post("/api/transactions/delete", json={"ids": [dep["id"]]}).status_code == 400
+        assert bal(nequi) == 300000 and goal()["saved"] == 150000
+        # borrar el retiro desde Movimientos lo quita de la meta
+        assert a.delete(f"/api/transactions/{ret['id']}").status_code == 200
+        assert bal(cash2) == 100000 and goal()["saved"] == 200000
+        # borrar el abono desde Ahorro devuelve la plata
+        assert a.delete(f"{E}/{a.get(E).json()[0]['id']}").status_code == 200
+        assert bal(nequi) == 500000 and goal()["saved"] == 0
+        # sin cuenta, como antes; después se le puede poner
+        a.post(E, json={"amount": 80000, "date": "2026-10-07"})
+        assert goal()["loose"] == 80000 and bal(nequi) == 500000
+        eid = a.get(E).json()[0]["id"]
+        assert b.put(f"{E}/{eid}/account", json={"account_id": ajena}).status_code == 404
+        assert a.put(f"{E}/{eid}/account", json={"account_id": nequi}).status_code == 200
+        assert a.put(f"{E}/{eid}/account", json={"account_id": nequi}).status_code == 400
+        assert goal()["loose"] == 0 and bal(nequi) == 420000 and a.get(E).json()[0]["account_name"] == "Nequi"
+        # al eliminar la meta, lo ahorrado vuelve a la cuenta elegida
+        assert a.delete(f"/api/savings/{gid}?to_account_id={ajena}").status_code == 404
+        assert a.delete(f"/api/savings/{gid}?to_account_id={cash2}").status_code == 200
+        assert bal(cash2) == 180000 and bal(nequi) == 420000 and a.get("/api/savings").json() == []
+
+
 def test_csrf_and_sanitizing():
     fresh()
     with TestClient(app) as a:
@@ -766,6 +832,13 @@ def test_email_and_prefs():
             assert b.get("/api/me").json()["prefs"] == {**PREFS, "palette": "propia", "custom": mia, "size": "grande", "corners": "redonda"}
             assert b.put("/api/me/prefs", json={"palette": "propia", "custom": {**mia, "bg": "red;}"}}).status_code == 422
             assert b.put("/api/me/prefs", json={"palette": "propia", "size": "gigante"}).status_code == 422
+            todo = {"palette": "t-cafe", "mode": "dark", "custom": {**mia, "warn": "#aa7700"}, "mine": [{"name": " Café ", **mia, "warn": "#aa7700"}],
+                    "font": "lexend", "btns": "rectos", "dense": "compacta", "menu": "iconos", "glow": 40, "tint": 10, "glass": 30}
+            assert b.put("/api/me/prefs", json=todo).status_code == 200
+            assert b.get("/api/me").json()["prefs"] == {**PREFS, **todo, "mine": [{**todo["mine"][0], "name": "Café"}]}
+            for malo in ({"palette": "t-<b>"}, {"font": "x"}, {"glow": 101}, {"tint": -1}, {"mine": [{"name": "", **mia}]},
+                         {"mine": [{"name": "a", **mia, "bg": "url(x)"}]}, {"mine": [{"name": "a", **mia}] * 13}):
+                assert b.put("/api/me/prefs", json=malo).status_code == 422, malo
             assert b.put("/api/me/prefs", json={"palette": "propia"}).status_code == 200  # sin colores: vuelve a la de siempre
             assert b.get("/api/me").json()["prefs"]["palette"] == "bosque"
         assert c.get("/api/me").json()["prefs"]["palette"] == "bosque"
@@ -840,7 +913,7 @@ def test_periodic_backup():
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     order = [test_parse_amount, test_parse_date, test_flow, test_login_lockout, test_registration_and_roles,
-             test_isolation_between_users, test_shared_account, test_scope_separation, test_savings,
+             test_isolation_between_users, test_shared_account, test_scope_separation, test_savings, test_savings_with_accounts,
              test_csrf_and_sanitizing, test_invite_lifecycle,
              test_invite_bruteforce_is_limited, test_user_management, test_migration_from_single_user,
              test_migration_of_unconfigured_install, test_env_bootstrap_user, test_email_and_prefs,

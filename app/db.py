@@ -9,7 +9,7 @@ DB_PATH = os.path.abspath(
     or os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "data", "finanzas.db")
 )
 
-SCHEMA_VERSION = 8
+SCHEMA_VERSION = 9
 
 # Esquema v3. v2 = multiusuario (las bases v1 se migran con migrate_v1_to_v2()); v3 añade metas de ahorro.
 # v4 añade users.email y users.prefs (migración aditiva en init_db) y ajustes de copia de seguridad (tabla settings).
@@ -17,6 +17,8 @@ SCHEMA_VERSION = 8
 # v6 añade la tabla imports y transactions.import_id, para ver y deshacer cada extracto importado.
 # v7 añade la tabla shortcuts (atajos de gasto frecuente).
 # v8 añade transactions.client_id: id que pone el celular, para que reenviar lo anotado sin conexión no duplique.
+# v9 añade dónde se guarda cada meta (savings_goals.place*) y savings_entries.tx_id: el movimiento de la cuenta
+#    de donde salió el abono o a donde entró el retiro. Si se borra ese movimiento, se va también el abono.
 # Todas las sentencias son CREATE ... IF NOT EXISTS, así que aplicarlas sobre una base v2 es la migración a v3.
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS settings (
@@ -428,6 +430,16 @@ def init_db(path=None):
             conn.execute("ALTER TABLE transactions ADD COLUMN client_id TEXT")
         conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_tx_client ON transactions(client_id) "
                      "WHERE client_id IS NOT NULL")
+        cols = {r[1] for r in conn.execute("PRAGMA table_info(savings_goals)")}
+        if "place" not in cols:  # '' = sin decir, 'efectivo', 'bolsillo' (de una cuenta) u 'otro' (place_name)
+            conn.execute("ALTER TABLE savings_goals ADD COLUMN place TEXT NOT NULL DEFAULT ''")
+        if "place_account_id" not in cols:
+            conn.execute("ALTER TABLE savings_goals ADD COLUMN place_account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL")
+        if "place_name" not in cols:
+            conn.execute("ALTER TABLE savings_goals ADD COLUMN place_name TEXT NOT NULL DEFAULT ''")
+        if "tx_id" not in {r[1] for r in conn.execute("PRAGMA table_info(savings_entries)")}:
+            conn.execute("ALTER TABLE savings_entries ADD COLUMN tx_id INTEGER REFERENCES transactions(id) ON DELETE CASCADE")
+        conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_entries_tx ON savings_entries(tx_id) WHERE tx_id IS NOT NULL")
         conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email ON users(lower(email)) "
                      "WHERE email IS NOT NULL AND email <> ''")
         conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="gasto" android:enabled="true" android:icon="@drawable/nummus_menos"
+        android:shortcutShortLabel="@string/nummus_gasto" android:shortcutLongLabel="@string/nummus_gasto_largo">
+        <intent android:action="app.nummus.movil.ANOTAR_GASTO" android:targetPackage="app.nummus.movil" android:targetClass="app.nummus.movil.MainActivity" />
+    </shortcut>
+    <shortcut android:shortcutId="ingreso" android:enabled="true" android:icon="@drawable/nummus_mas"
+        android:shortcutShortLabel="@string/nummus_ingreso" android:shortcutLongLabel="@string/nummus_ingreso_largo">
+        <intent android:action="app.nummus.movil.ANOTAR_INGRESO" android:targetPackage="app.nummus.movil" android:targetClass="app.nummus.movil.MainActivity" />
+    </shortcut>
+</shortcuts>

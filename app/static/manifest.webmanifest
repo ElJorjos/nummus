@@ -8,6 +8,10 @@
   "lang": "es",
   "background_color": "#f6f4ef",
   "theme_color": "#1f6f5c",
+  "shortcuts": [
+    { "name": "Anotar un gasto", "short_name": "Gasto", "url": "/?anotar=gasto", "icons": [{ "src": "/static/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Anotar un ingreso", "short_name": "Ingreso", "url": "/?anotar=ingreso", "icons": [{ "src": "/static/icon-192.png", "sizes": "192x192" }] }
+  ],
   "icons": [
     {
       "src": "/static/icon-192.png",

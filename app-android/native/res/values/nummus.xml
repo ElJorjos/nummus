@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="nummus_widget">Anotar en Nummus</string>
+    <string name="nummus_gasto">Gasto</string>
+    <string name="nummus_ingreso">Ingreso</string>
+    <string name="nummus_gasto_largo">Anotar un gasto</string>
+    <string name="nummus_ingreso_largo">Anotar un ingreso</string>
+    <string name="nummus_boton_gasto">− Gasto</string>
+    <string name="nummus_boton_ingreso">+ Ingreso</string>
+</resources>

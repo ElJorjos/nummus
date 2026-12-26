@@ -1,6 +1,6 @@
 /* Guarda la app (no los datos) para poder abrirla sin conexión.
    Los datos van por IndexedDB, en offline.js. Al cambiar de versión se borra lo viejo. */
-const CACHE = 'nummus-v3';
+const CACHE = 'nummus-v4';
 const SHELL = [
   '/', '/static/app.js', '/static/offline.js', '/static/icons.js', '/static/style.css',
   '/static/icon.svg', '/static/icon-192.png', '/static/icon-512.png', '/manifest.webmanifest',

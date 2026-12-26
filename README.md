@@ -108,6 +108,10 @@ Seguridad incluida: contraseña con PBKDF2, cookie de sesión firmada (`HttpOnly
 - **Transferencias entre tus cuentas** (pago de tarjeta, mover a ahorros): ponles la categoría «Transferencias propias» para que no cuenten como ingreso ni gasto.
 - **Presupuestos**: tope mensual por categoría; el resumen te avisa cuánto te queda o cuánto te pasaste.
 - **Ahorro**: sección *Ahorro*. Crea una meta (nombre, valor y fecha opcional) y registra abonos o retiros. Un cerdito va creciendo con tu avance y, al llegar a la meta, lanza billetes (puedes repetirlo con «Lanzar billetes»). Las metas son personales: nadie más las ve. Si tu sistema tiene activado «reducir movimiento», no se muestran las animaciones.
+  - Cada meta dice dónde está guardada la plata: en efectivo, en un bolsillo de una de tus cuentas (Nequi, Daviplata…) o en otro lugar que escribas.
+  - Al abonar eliges de qué cuenta sale la plata y al retirar a cuál entra. El saldo de la cuenta cambia, pero no cuenta como gasto ni ingreso. Con «No mover cuentas» solo cambia la meta.
+  - En Inicio, «Apartado en ahorro» muestra lo que ya descontaste de tus cuentas. Si borras el abono, en Ahorro o en Movimientos, todo vuelve a como estaba.
+  - Los registros viejos salen en el Historial como «Sin cuenta · elegir»: puedes ponerles cuenta si quieres que descuenten del saldo.
 - **Exportar**: Ajustes → Exportar (Excel en español o CSV estándar; las cuentas compartidas se exportan aparte).
 
 ## Varias personas y cuentas compartidas
@@ -166,8 +170,11 @@ Una copia en el mismo disco no te protege si el disco falla: descarga alguna de 
 
 ## Apariencia y correo
 
-* **Ajustes → Apariencia:** cada persona elige su paleta de colores (Bosque, Océano, Atardecer, Lavanda, Rosa, Grafito), el modo (automático, claro u oscuro) y la animación del ahorro (cerdito, pixel o medalla). Se guarda en su usuario y la acompaña en cualquier dispositivo. Las animaciones son Lottie (`app/static/anim/`, `ahorrando-N.json` y `meta-N.json`); la librería va incluida (`app/static/vendor/lottie_light.min.js`), no se descarga nada de internet.
-* **Mi gama de colores:** en la misma sección, «+ Crear la mía» deja elegir color principal, fondo, ingresos y gastos, viendo el cambio en vivo. Los demás tonos se calculan solos para claro y oscuro, y los textos se corrigen para que se lean. También se elige el tamaño de la letra y la forma de las esquinas. Sin conexión el cambio se aplica en el dispositivo y se manda al servidor al volver.
+* **Más → Apariencia:** cada persona elige su tema, el modo (automático, claro u oscuro), la letra, la forma y el menú, viendo una muestra en teléfono y en computador. Se guarda en su usuario y la acompaña en cualquier dispositivo. Sin conexión el cambio se aplica en el dispositivo y se manda al servidor al volver.
+* **Temas:** 6 con versión clara y oscura, 22 más, y hasta 12 propios con nombre. En un tema propio se eligen cinco colores (principal, fondo, ingresos, gastos y avisos); los demás tonos se calculan solos y los textos se corrigen para que se lean.
+* **Letra y forma:** 7 letras incluidas en `app/static/fonts/` (libres, licencia OFL) además de la del teléfono; tamaño, esquinas, botones, espacio, resplandor del fondo, color y transparencia de las tarjetas, y menú con o sin nombres.
+* **Animación del ahorro:** cerdito, pixel o medalla. Son Lottie (`app/static/anim/`); la librería va incluida (`app/static/vendor/lottie_light.min.js`), no se descarga nada de internet.
+* **Anotar desde la pantalla de inicio (APK):** en **Más → Anotar desde la pantalla de inicio** se pone un botón «Gasto / Ingreso» que abre directo el formulario. También sale al dejar el dedo sobre el icono de Nummus. Si hay PIN, lo pide antes. Necesita el APK nuevo; el código está en `app-android/native/`. En la versión web instalada funcionan los atajos del icono.
 * **Correo electrónico:** opcional al crear el usuario y editable en *Ajustes → Mi usuario* (único por persona). Por ahora **solo se guarda**: la app no envía correos. Sirve para que el propietario identifique a quien pide recuperar su acceso y use *Nueva contraseña* en Personas.
 
 ## Pruebas

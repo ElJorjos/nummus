@@ -250,7 +250,7 @@ const S = {
   scope: store.get('scope') === 'shared' ? 'shared' : 'private', pigs: {},
   f: { q: '', account: '', cat: '', kind: '', all: false },
   items: [], total: 0, imp: null, lots: [], open: new Set(['acc']), sel: null, shortcuts: [], openReg: false,
-  prefs: { palette: 'bosque', mode: 'auto', anim: 1, custom: null, size: 'normal', corners: 'suave' },
+  prefs: null, look: 'temas',
 };
 const catById = (id) => S.cats.find((c) => c.id === id);
 const activeAccounts = () => S.accounts.filter((a) => !a.archived);
@@ -273,20 +273,64 @@ const MODES = [['auto', 'Automático'], ['light', 'Claro'], ['dark', 'Oscuro']];
 const SIZES = [['normal', 'Normal'], ['grande', 'Grande'], ['enorme', 'Muy grande']];
 const CORNERS = [['recta', 'Rectas'], ['suave', 'Suaves'], ['redonda', 'Redondas']];
 const ANIMS = { 1: 'Cerdito', 2: 'Pixel', 3: 'Medalla' };
+/* Temas listos: id, nombre, principal, fondo, ingresos, gastos, avisos y el modo en que se ven como son. */
+const TEMAS = [
+  ['t-oceano', 'Cristal Océano Profundo', '#22d3ee', '#04070c', '#34d399', '#fb7185', '#fbbf24', 'dark'],
+  ['t-nocturno', 'Nocturno', '#b197fc', '#08060d', '#4ade80', '#f87171', '#fbbf24', 'dark'],
+  ['t-bosque', 'Bosque profundo', '#4ade80', '#06110b', '#a3e635', '#fb7185', '#fbbf24', 'dark'],
+  ['t-oceano-azul', 'Océano profundo', '#38bdf8', '#030f1a', '#2dd4bf', '#fb7185', '#fbbf24', 'dark'],
+  ['t-atardecer', 'Atardecer profundo', '#fb923c', '#170a0d', '#34d399', '#f87171', '#fbbf24', 'dark'],
+  ['t-lavanda', 'Lavanda profunda', '#c4b5fd', '#0f0d19', '#34d399', '#fb7185', '#fbbf24', 'dark'],
+  ['t-rosa', 'Rosa profunda', '#f9a8d4', '#150a12', '#34d399', '#fb7185', '#fbbf24', 'dark'],
+  ['t-grafito', 'Grafito profundo', '#cbd5e1', '#0b0c0e', '#34d399', '#fb7185', '#fbbf24', 'dark'],
+  ['t-menta', 'Menta Polar', '#5eead4', '#061110', '#34d399', '#fb7185', '#fbbf24', 'dark'],
+  ['t-ambar', 'Ámbar Volcán', '#fbbf24', '#130802', '#a3e635', '#f87171', '#fb923c', 'dark'],
+  ['t-cerezo', 'Cerezo Nocturno', '#f472b6', '#150811', '#34d399', '#fb7185', '#fbbf24', 'dark'],
+  ['t-selva', 'Selva Esmeralda', '#34d399', '#04130c', '#a3e635', '#fb7185', '#fbbf24', 'dark'],
+  ['t-coral', 'Coral Profundo', '#fb7185', '#120a0a', '#34d399', '#f87171', '#fbbf24', 'dark'],
+  ['t-arena', 'Arena Dorada', '#d97706', '#f6ecda', '#059669', '#e11d48', '#d97706', 'light'],
+  ['t-cielo', 'Cielo Bruma', '#0891b2', '#e8f0f6', '#059669', '#e11d48', '#d97706', 'light'],
+  ['t-tinta', 'Tinta Violeta', '#8b5cf6', '#0a0714', '#34d399', '#fb7185', '#fbbf24', 'dark'],
+  ['t-medianoche', 'Medianoche Púrpura', '#a855f7', '#0c0714', '#4ade80', '#fb7185', '#fbbf24', 'dark'],
+  ['t-nordico', 'Bosque Nórdico', '#2dd4bf', '#081210', '#a3e635', '#fb7185', '#fbbf24', 'dark'],
+  ['t-ciruela', 'Ciruela', '#e879f9', '#140913', '#34d399', '#fb7185', '#fbbf24', 'dark'],
+  ['t-opalo', 'Ópalo', '#14b8a6', '#eef2f5', '#059669', '#e11d48', '#d97706', 'light'],
+  ['t-carbono', 'Carbono Vivo', '#a3e635', '#08090a', '#34d399', '#fb7185', '#fbbf24', 'dark'],
+  ['t-cafe', 'Café Medianoche', '#d2a679', '#100a07', '#34d399', '#fb7185', '#fbbf24', 'dark'],
+];
+const temaDe = (id) => TEMAS.find((t) => t[0] === id);
+const coloresTema = ([, , accent, bg, income, expense, warn]) => ({ accent, bg, income, expense, warn });
+const FONTS = [['sistema', 'Del teléfono'], ['nunito', 'Nunito'], ['quicksand', 'Quicksand'], ['baloo', 'Baloo'], ['fredoka', 'Fredoka'], ['comfortaa', 'Comfortaa'], ['lexend', 'Lexend'], ['poppins', 'Poppins']];
+const BTNS = [['auto', 'Como las esquinas'], ['redondos', 'Redondos'], ['suaves', 'Suaves'], ['rectos', 'Rectos']];
+const DENSE = [['normal', 'Amplio'], ['compacta', 'Compacto']];
+const MENUS = [['texto', 'Iconos y nombres'], ['iconos', 'Solo iconos']];
+/* Efectos de 0 al máximo: resplandor del fondo, color en las tarjetas y transparencia. */
+const EFECTOS = [['glow', 'Resplandor del fondo', 100], ['tint', 'Color en las tarjetas', 20], ['glass', 'Tarjetas transparentes', 60]];
+const PREFS0 = { palette: 'bosque', mode: 'auto', anim: 1, custom: null, size: 'normal', corners: 'suave', mine: [], font: 'sistema', btns: 'auto', dense: 'normal', menu: 'texto', glow: 0, tint: 0, glass: 0 };
+const MAX_TEMAS = 12;
+const COLOR_KEYS = ['accent', 'bg', 'income', 'expense', 'warn'];
+/** Cuatro colores válidos y, si lo hay, el de avisos (las gamas de antes no lo tenían). */
+function cleanColors(c) {
+  if (!c || !COLOR_KEYS.slice(0, 4).every((k) => HEX.test(c[k] || ''))) return null;
+  return { accent: c.accent, bg: c.bg, income: c.income, expense: c.expense, warn: HEX.test(c.warn || '') ? c.warn : '#b7791f' };
+}
+const mismosColores = (a, b) => !!a && !!b && COLOR_KEYS.every((k) => a[k].toLowerCase() === b[k].toLowerCase());
 function cleanPrefs(p) {
-  const o = { palette: 'bosque', mode: 'auto', anim: 1, custom: null, size: 'normal', corners: 'suave' };
-  if (p && p.custom && ['accent', 'bg', 'income', 'expense'].every((k) => HEX.test(p.custom[k] || ''))) {
-    o.custom = { accent: p.custom.accent, bg: p.custom.bg, income: p.custom.income, expense: p.custom.expense };
-    if (p.palette === 'propia') o.palette = 'propia';
+  const o = { ...PREFS0, mine: [] };
+  if (!p || typeof p !== 'object') return o;
+  for (const m of (Array.isArray(p.mine) ? p.mine : []).slice(0, MAX_TEMAS)) {
+    const c = cleanColors(m);
+    if (c && typeof m.name === 'string' && m.name.trim()) o.mine.push({ name: m.name.trim().slice(0, 30), ...c });
   }
-  if (p && SIZES.some((x) => x[0] === p.size)) o.size = p.size;
-  if (p && CORNERS.some((x) => x[0] === p.corners)) o.corners = p.corners;
-  if (p && PALETTES.some((x) => x[0] === p.palette)) o.palette = p.palette;
-  if (p && MODES.some((x) => x[0] === p.mode)) o.mode = p.mode;
-  if (p && [1, 2, 3].includes(p.anim)) o.anim = p.anim;
+  o.custom = cleanColors(p.custom);
+  if (o.custom && !o.mine.some((m) => mismosColores(m, o.custom)) && o.mine.length < MAX_TEMAS) o.mine.push({ name: 'Mi gama', ...o.custom });   // la gama única de antes
+  if (p.palette === 'propia' ? o.custom : (PALETTES.some((x) => x[0] === p.palette) || temaDe(p.palette))) o.palette = p.palette;
+  for (const [k, lista] of [['size', SIZES], ['corners', CORNERS], ['mode', MODES], ['font', FONTS], ['btns', BTNS], ['dense', DENSE], ['menu', MENUS]]) if (lista.some((x) => x[0] === p[k])) o[k] = p[k];
+  for (const [k, , max] of EFECTOS) if (Number.isInteger(p[k])) o[k] = Math.max(0, Math.min(max, p[k]));
+  if ([1, 2, 3].includes(p.anim)) o.anim = p.anim;
   return o;
 }
-/* ── Gama propia: la persona elige cuatro colores y de ahí salen todos los tonos, en claro y en oscuro.
+/* ── Gama propia: la persona elige cinco colores y de ahí salen todos los tonos, en claro y en oscuro.
    Los textos se corrigen solos hasta que se lean bien (contraste 4,5:1) sobre su fondo. ── */
 const rgbDe = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
 const hexDe = (c) => '#' + c.map((x) => Math.max(0, Math.min(255, Math.round(x))).toString(16).padStart(2, '0')).join('');
@@ -304,7 +348,7 @@ function legible(color, fondos, oscuro) {
 function tonosPropios(c, oscuro) {
   // Un fondo muy oscuro en modo claro (o al revés) no serviría: se conserva el tono y se ajusta la luz.
   let bg = c.bg;
-  if (oscuro) bg = mezcla('#0d0f10', c.bg, 0.1);
+  if (oscuro) { if (luz(bg) > 0.03) bg = mezcla('#0d0f10', c.bg, 0.1); }
   else for (let t = 0; luz(bg) < 0.72 && t <= 1; t += 0.05) bg = mezcla(c.bg, '#ffffff', t);
   const surface = oscuro ? mezcla(bg, '#ffffff', 0.05) : mezcla(bg, '#ffffff', 0.75);
   const hover = oscuro ? mezcla(bg, '#ffffff', 0.11) : mezcla(bg, '#000000', 0.045);
@@ -312,6 +356,7 @@ function tonosPropios(c, oscuro) {
   const soft = mezcla(surface, c.accent, oscuro ? 0.2 : 0.13);
   const accent = legible(c.accent, [...fondos, soft], oscuro);
   const income = legible(c.income, fondos, oscuro), expense = legible(c.expense, fondos, oscuro);
+  const warn = legible(c.warn || '#b7791f', fondos, oscuro);
   const encima = (f) => (contraste('#ffffff', f) >= contraste('#0c0f12', f) ? '#ffffff' : '#0c0f12');   // texto sobre un botón de ese color
   return {
     '--bg': bg, '--surface': surface, '--surface-2': mezcla(bg, surface, 0.5), '--hover': hover,
@@ -321,15 +366,20 @@ function tonosPropios(c, oscuro) {
     '--accent': accent, '--accent-soft': soft,
     '--accent-ink': encima(accent),
     '--income': income, '--expense': expense, '--on-income': encima(income), '--on-expense': encima(expense),
+    '--warn': warn, '--warn-soft': mezcla(surface, warn, oscuro ? 0.1 : 0.12),
   };
 }
-const TONOS = ['--bg', '--surface', '--surface-2', '--hover', '--line', '--ink', '--muted', '--accent', '--accent-soft', '--accent-ink', '--income', '--expense', '--on-income', '--on-expense'];
+const TONOS = ['--bg', '--surface', '--surface-2', '--hover', '--line', '--ink', '--muted', '--accent', '--accent-soft', '--accent-ink', '--income', '--expense', '--on-income', '--on-expense', '--warn', '--warn-soft'];
 const esOscuro = (mode) => (mode === 'auto' ? !!(window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches) : mode === 'dark');
 /** Pinta la página con unas preferencias, sin guardarlas (sirve también para la vista previa). */
 function pintar(p) {
   const r = document.documentElement;
   r.dataset.palette = p.palette; r.dataset.mode = p.mode; r.dataset.size = p.size; r.dataset.corners = p.corners;
-  const t = p.palette === 'propia' && p.custom ? tonosPropios(p.custom, esOscuro(p.mode)) : null;
+  r.dataset.font = p.font; r.dataset.btns = p.btns; r.dataset.dense = p.dense; r.dataset.menu = p.menu;
+  r.toggleAttribute('data-brillo', p.glow > 0); r.toggleAttribute('data-tarjeta', p.tint > 0 || p.glass > 0);
+  EFECTOS.forEach(([k]) => r.style.setProperty('--' + k, p[k]));
+  const tema = temaDe(p.palette), colores = tema ? coloresTema(tema) : p.palette === 'propia' ? p.custom : null;
+  const t = colores ? tonosPropios(colores, esOscuro(p.mode)) : null;
   TONOS.forEach((k) => { if (t) r.style.setProperty(k, t[k]); else r.style.removeProperty(k); });
   const m = document.querySelector('meta[name="theme-color"]');
   if (m) m.setAttribute('content', getComputedStyle(r).getPropertyValue('--accent').trim() || '#1f6f5c');
@@ -354,6 +404,7 @@ async function enviarPrefs(avisar) {
     if (JSON.stringify(S.prefs) === enviado) store.set('prefs.pend', '');
   } catch (e) { if (avisar && !e.offline) toast(e.message, true); }
 }
+S.prefs = cleanPrefs(null);
 try { applyPrefs(JSON.parse(store.get('prefs') || 'null')); } catch { /* sin preferencias guardadas */ }
 
 /* ════════════════ animaciones Lottie (cerdito, alcancía, medalla) ════════════════ */
@@ -403,7 +454,7 @@ const ICON = {
 };
 const LOGO = '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.2" fill="none" stroke="currentColor" stroke-width="1.8"/><g fill="currentColor"><rect x="7.4" y="12.6" width="2.4" height="4.2" rx=".9"/><rect x="10.8" y="9.6" width="2.4" height="7.2" rx=".9"/><rect x="14.2" y="7" width="2.4" height="9.8" rx=".9"/></g></svg>';
 const NAV = [['resumen', 'Inicio'], ['movimientos', 'Movimientos'], ['ahorro', 'Ahorro'], ['ajustes', 'Más']];
-const NAV_PARENT = { importar: 'movimientos', extractos: 'movimientos', presupuestos: 'ajustes', unirse: 'ajustes' };
+const NAV_PARENT = { importar: 'movimientos', extractos: 'movimientos', presupuestos: 'ajustes', apariencia: 'ajustes', unirse: 'ajustes' };
 
 /* ════════════════ modal ════════════════ */
 let lastFocus = null;
@@ -523,36 +574,74 @@ async function cerrarSesion() {
   authScreen('login');
 }
 
-/** Editor de la gama propia: la app entera cambia mientras eliges; solo se guarda con el botón. */
+/** Editor de un tema propio: la app entera cambia mientras eliges; solo se guarda con el botón. */
 const IDEAS = [
   ['Café', '#7a4a2b', '#f5ede3', '#3f7d4e', '#b23a2e'], ['Menta', '#0f8b8d', '#e9f7f3', '#2b8a3e', '#d1495b'],
   ['Noche', '#3d5a98', '#e6eaf5', '#2a8c6a', '#c44569'], ['Mango', '#d9780a', '#fff5e0', '#4c8b2b', '#c0392b'],
   ['Uva', '#8e3b8a', '#f7ebf6', '#2f8f6b', '#c2413a'], ['Cielo', '#1d7fc4', '#eaf5fd', '#22875a', '#d0453b'],
 ];
-const CAMPOS = [['accent', 'Color principal', 'Botones, enlaces y lo que está elegido'], ['bg', 'Fondo', 'El tono de toda la página'],
-  ['income', 'Ingresos', 'La plata que entra'], ['expense', 'Gastos', 'La plata que sale']];
-function gamaModal() {
+const CAMPOS = [['accent', 'Color principal', 'Botones, enlaces y lo que está elegido'], ['bg', 'Fondo', 'El tono de toda la página. Si es muy oscuro, la app pasa a modo oscuro'],
+  ['income', 'Ingresos', 'La plata que entra'], ['expense', 'Gastos', 'La plata que sale'], ['warn', 'Avisos', 'Topes por pasarse y lo que hay que revisar']];
+/** Un fondo muy oscuro solo se ve como es en modo oscuro. */
+const modoPara = (c, mode) => (luz(c.bg) < 0.03 ? 'dark' : mode);
+/** Al dejar un tema que puso su propio modo, se vuelve a seguir el del teléfono. */
+const modoLibre = () => (temaDe(S.prefs.palette) || (S.prefs.palette === 'propia' && luz(S.prefs.custom.bg) < 0.03) ? 'auto' : S.prefs.mode);
+const muestras = (c) => `<span class="sw">${[c.bg, c.accent, c.income, c.expense].map((x) => `<i style="background:${x}"></i>`).join('')}</span>`;
+function temaModal(i = -1) {
   const css = (n, d) => { const v = cssv(n); return HEX.test(v) ? v : d; };
-  let c = S.prefs.custom ? { ...S.prefs.custom } : { accent: css('--accent', '#1f6f5c'), bg: esOscuro(S.prefs.mode) ? '#f6f4ef' : css('--bg', '#f6f4ef'), income: css('--income', '#1b7a4b'), expense: css('--expense', '#b4432f') };
-  openSheet('Mi gama de colores', `<form id="gf">
-    <p class="muted" style="margin-bottom:12px">Toca un color para cambiarlo. Los demás tonos salen de estos cuatro, y los textos se ajustan solos para que se lean bien.</p>
+  const de = S.prefs.mine[i], base = temaDe(S.prefs.palette);
+  let c = cleanColors(de || (base && coloresTema(base)) || { accent: css('--accent', '#1f6f5c'), bg: css('--bg', '#f6f4ef'), income: css('--income', '#1b7a4b'), expense: css('--expense', '#b4432f'), warn: css('--warn', '#b7791f') });
+  openSheet(de ? 'Editar mi tema' : 'Crear un tema', `<form id="gf">
+    <p class="muted" style="margin-bottom:12px">Toca un color para cambiarlo. Los demás tonos salen de estos cinco, y los textos se ajustan solos para que se lean bien.</p>
+    <label class="field">Nombre<input class="input" id="g-name" maxlength="30" autocomplete="off" placeholder="Mi tema" value="${esc(de ? de.name : '')}"></label>
     <div class="gama">${CAMPOS.map(([k, n, d]) => `<label class="gama-row"><input class="swatch" type="color" data-g="${k}"><span><b>${n}</b><small class="muted">${d}</small></span></label>`).join('')}</div>
     <div class="group-title" style="padding-left:0">O empieza desde una idea</div>
-    <div class="ideas">${IDEAS.map(([n, ...x], i) => `<button type="button" class="pal" data-idea="${i}"><span class="sw">${x.map((y) => `<i style="background:${y}"></i>`).join('')}</span><b>${n}</b></button>`).join('')}</div>
+    <div class="ideas">${IDEAS.map(([n, ...x], j) => `<button type="button" class="pal" data-idea="${j}"><span class="sw">${x.map((y) => `<i style="background:${y}"></i>`).join('')}</span><b>${n}</b></button>`).join('')}</div>
     <div class="group-title" style="padding-left:0">Así se ve</div>
     <div class="card gama-prev"><div class="kv"><span>Salario</span><b class="pv-in">+ $1.200.000</b></div><div class="kv"><span>Mercado<small class="muted" style="display:block">Efectivo · hoy</small></span><b class="pv-out">− $85.000</b></div>
       <div class="actions" style="margin:10px 0 0"><span class="btn btn-primary">Botón</span><span class="btn">Otro</span></div></div>
-    <div class="actions"><button type="button" class="btn" data-close>Cancelar</button><span class="grow"></span><button class="btn btn-primary">Guardar mi gama</button></div></form>`, (ov) => {
-    const ver = () => { $$('[data-g]', ov).forEach((x) => { x.value = c[x.dataset.g]; }); pintar({ ...S.prefs, palette: 'propia', custom: c }); };
+    <div class="actions">${de ? '<button type="button" class="btn btn-danger" id="g-del">Borrar</button>' : '<button type="button" class="btn" data-close>Cancelar</button>'}<span class="grow"></span><button class="btn btn-primary">Guardar tema</button></div></form>`, (ov) => {
+    const ver = () => { $$('[data-g]', ov).forEach((x) => { x.value = c[x.dataset.g]; }); pintar({ ...S.prefs, palette: 'propia', custom: c, mode: modoPara(c, S.prefs.mode) }); };
     ver();
     ov.alCerrar = () => pintar(S.prefs);   // cancelar, ✕ o «atrás» dejan los colores de antes
     $$('[data-g]', ov).forEach((x) => x.addEventListener('input', () => { c = { ...c, [x.dataset.g]: x.value }; ver(); }));
-    $$('[data-idea]', ov).forEach((b) => b.addEventListener('click', () => { const [, accent, bg, income, expense] = IDEAS[+b.dataset.idea]; c = { accent, bg, income, expense }; ver(); }));
+    $$('[data-idea]', ov).forEach((b) => b.addEventListener('click', () => { const [, accent, bg, income, expense] = IDEAS[+b.dataset.idea]; c = { ...c, accent, bg, income, expense }; ver(); }));
+    const del = $('#g-del', ov);
+    if (del) del.addEventListener('click', () => {
+      if (!confirm(`¿Borrar el tema «${de.name}»?`)) return;
+      const enUso = S.prefs.palette === 'propia' && mismosColores(S.prefs.custom, de);
+      savePrefs({ mine: S.prefs.mine.filter((_, j) => j !== i), ...(mismosColores(S.prefs.custom, de) ? { custom: null } : {}), ...(enUso ? { palette: 'bosque', mode: 'auto' } : {}) });
+      closeSheet(); toast('Tema borrado'); VIEWS.apariencia();
+    });
     $('#gf', ov).addEventListener('submit', (e) => {
       e.preventDefault();
-      savePrefs({ palette: 'propia', custom: c }); closeSheet(); toast('Tu gama quedó guardada'); VIEWS.ajustes();
+      const nuevo = { name: $('#g-name', ov).value.trim() || (de ? de.name : 'Mi tema'), ...c };
+      const mine = de ? S.prefs.mine.map((m, j) => (j === i ? nuevo : m)) : [...S.prefs.mine, nuevo];
+      savePrefs({ mine, palette: 'propia', custom: c, mode: modoPara(c, S.prefs.mode) }); closeSheet(); toast(`«${nuevo.name}» quedó guardado`); VIEWS.apariencia();
     });
   });
+}
+
+/* Muestra de cada pantalla con datos inventados, en teléfono o en computador. */
+const MINI = {
+  resumen: () => `<div class="card"><small class="muted">Total en tus cuentas</small><div class="stat-value">$1.250.000</div></div><div class="card"><div class="kv"><span>Ingresos</span><b class="pv-in">$900.000</b></div><div class="kv"><span>Gastos</span><b class="pv-out">$320.000</b></div></div>`,
+  movimientos: () => `<div class="card"><div class="kv"><span>Mercado</span><b class="pv-out">− $45.000</b></div><div class="kv"><span>Salario</span><b class="pv-in">+ $900.000</b></div><div class="kv"><span>Bus</span><b class="pv-out">− $8.000</b></div></div>`,
+  ahorro: () => `<div class="card"><div class="kv"><span>Viaje</span><b>70%</b></div><div class="bar"><i style="width:70%"></i></div></div><div class="card"><div class="kv"><span>Moto</span><b>35%</b></div><div class="bar"><i style="width:35%"></i></div></div>`,
+  ajustes: () => `<div class="card"><div class="kv"><span>Comida</span><b>85%</b></div><div class="bar warn"><i style="width:85%"></i></div><div class="actions" style="margin-top:10px"><span class="btn btn-primary">Guardar</span><span class="btn">Otro</span></div></div>`,
+};
+function montarMini(caja) {
+  let tab = 'resumen', pc = false;
+  const ver = () => {
+    caja.innerHTML = `<div class="themeseg" role="group" aria-label="Tamaño de la muestra"><button type="button" data-mini-pc="0" aria-pressed="${!pc}">Teléfono</button><button type="button" data-mini-pc="1" aria-pressed="${pc}">Computador</button></div>
+      <div class="mini ${pc ? 'pc' : ''}"><div class="mini-body"><b class="mini-t">${NAV.find((n) => n[0] === tab)[1]}</b>${MINI[tab]()}<span class="mini-fab" aria-hidden="true">+</span></div>
+      <div class="mini-nav">${NAV.map(([id, n]) => `<button type="button" data-mini="${id}" class="${id === tab ? 'on' : ''}" aria-label="Ver ${n} en la muestra">${ICON[id]}<span>${n}</span></button>`).join('')}</div></div>`;
+  };
+  caja.addEventListener('click', (e) => {
+    const t = e.target.closest('[data-mini]'), d = e.target.closest('[data-mini-pc]');
+    if (t) tab = t.dataset.mini; else if (d) pc = d.dataset.miniPc === '1'; else return;
+    ver();
+  });
+  ver();
 }
 
 function pinModal() {
@@ -685,9 +774,32 @@ async function boot() {
   await loadMeta();
   shell();
   route();
+  window.nummusAbrir();
   flushPending(true);
   setTimeout(guardarParaDespues, 2500);
 }
+
+/* Entrada rápida: el botón de la pantalla de inicio (o mantener el dedo en el icono) pide abrir
+   directo «Anotar». En el APK lo dice NummusNativo (MainActivity.java); en la web, ?anotar=gasto. */
+const PEDIDO_URL = (() => {
+  try {
+    const q = new URLSearchParams(location.search), a = q.get('anotar');
+    if (!a) return '';
+    q.delete('anotar');
+    history.replaceState(null, '', location.pathname + (String(q) ? '?' + q : '') + location.hash);
+    return a;
+  } catch { return ''; }
+})();
+let pedidoUrl = PEDIDO_URL;
+const puedeBoton = () => { try { return !!(window.NummusNativo && NummusNativo.puedeBoton()); } catch { return false; } };
+window.nummusAbrir = () => {
+  if (!$('#view')) return;                       // falta entrar o poner el PIN: el pedido queda esperando
+  let que = pedidoUrl;
+  pedidoUrl = '';
+  try { if (window.NummusNativo) que = NummusNativo.pedido() || que; } catch { /* fuera del APK */ }
+  if ($('#txf')) return;                         // ya estabas anotando algo: no se borra
+  if (que === 'gasto' || que === 'ingreso') txnModal(null, { kind: que });
+};
 
 /** Con conexión, deja guardadas las pantallas principales aunque no las hayas abierto. */
 async function guardarParaDespues() {
@@ -853,7 +965,8 @@ VIEWS.resumen = async function () {
   const accounts = `<div class="card span-5 flush"><div style="padding:18px 18px 4px"><h3 class="card-title">${shared ? 'Lo que hay en las cuentas compartidas' : 'Lo que tienes en cada cuenta'}</h3></div>
     ${cuentas.map((a) => `<div class="row" style="cursor:default">${accBubble(a)}<span class="row-main"><span class="row-title">${esc(a.name)}</span><span class="row-sub">${esc(accSub(a, false))}</span></span><span class="amt ${a.balance < 0 ? '' : 'pos'}">${a.balance < 0 ? '−' : ''}${money(Math.abs(a.balance))}</span></div>`).join('')}
     ${cuentas.length > 1 ? `<div class="total-row"><span><b>Total</b>${deuda ? `<small>A favor ${money(aFavor)} · Deudas ${money(deuda)}</small>` : ''}${!shared && hasShared() ? '<small>Sin contar las cuentas compartidas</small>' : ''}</span>
-      <b class="amt ${totalBal < 0 ? '' : 'pos'}">${totalBal < 0 ? '−' : ''}${money(Math.abs(totalBal))}</b></div>` : ''}</div>`;
+      <b class="amt ${totalBal < 0 ? '' : 'pos'}">${totalBal < 0 ? '−' : ''}${money(Math.abs(totalBal))}</b></div>` : ''}
+    ${d.saved_apart > 0 ? `<a class="row saved-row" href="#/ahorro"><span class="ico acc">${IC.svg('coins')}</span><span class="row-main"><span class="row-title">Apartado en ahorro</span><span class="row-sub">Ya está descontado de tus cuentas</span></span><span class="amt">${money(d.saved_apart)}</span></a>` : ''}</div>`;
 
   /* Apartado de deudas: cuánto falta por pagar y un botón para abonar desde otra cuenta. */
   const cardDeudas = deudas.length ? `<div class="card span-5 flush deudas-card">
@@ -1004,6 +1117,7 @@ VIEWS.movimientos = async function (params) {
       return;
     }
     if (it.transfer_id) api('/transfers/' + it.transfer_id).then(transferModal).catch((ex) => toast(ex.message, true));
+    else if (it.goal_id) savingTxModal(it);
     else txnModal(it);
   });
   S.mtok = tok;
@@ -1048,7 +1162,7 @@ async function loadMovs(reset) {
         ${S.sel ? '<span class="selbox" aria-hidden="true"></span>' : ''}
         ${t.category_id ? catBubble({ name: t.category_name, color: t.category_color, kind: t.amount > 0 ? 'ingreso' : 'gasto' }) : `<span class="ico none">${IC.svg('tag')}</span>`}
         <span class="row-main"><span class="row-title">${esc(t.description || '(sin descripción)')}${t.pending ? ' <em class="tag warn">por enviar</em>' : ''}</span>
-        <span class="row-sub ${t.category_id ? '' : 'unc'}">${esc(t.category_name || 'Sin categoría')} · ${esc(t.account_name)}${t.shared && t.created_by_name ? ' · por ' + esc(t.created_by_name) : ''}${t.transfer_id ? ' · transferencia' : t.source === 'import' ? ' · importado' : ''}</span></span>
+        <span class="row-sub ${t.category_id ? '' : 'unc'}">${esc(t.category_name || 'Sin categoría')} · ${esc(t.account_name)}${t.shared && t.created_by_name ? ' · por ' + esc(t.created_by_name) : ''}${t.transfer_id ? ' · transferencia' : t.goal_id ? ' · ahorro' : t.source === 'import' ? ' · importado' : ''}</span></span>
         <span class="amt ${t.amount > 0 ? 'pos' : ''}">${signedMoney(t.amount)}</span></button>`;
     }).join('');
   }
@@ -1674,6 +1788,7 @@ function goalCard(g) {
       <div class="bar ${g.reached ? 'done' : ''}" role="progressbar" aria-valuenow="${g.pct}" aria-valuemin="0" aria-valuemax="100" aria-label="Avance de ${esc(g.name)}"><i style="width:${g.pct}%"></i></div>
       <small class="goal-msg">${g.pct.toFixed(0)}% · ${esc(goalMessage(g))}${g.reached ? '' : ` Faltan ${money(g.remaining)}.`}</small>
       ${g.deadline ? `<small class="muted">${esc(deadlineText(g))}</small>` : ''}
+      ${g.place ? `<span class="place">${IC.svg(placeIcon(g))}<span>${esc(placeLabel(g))}</span></span>` : '<button type="button" class="btn btn-ghost place-set" data-g-edit>¿Dónde guardas esta plata? Elegir</button>'}
       <div class="actions"><button class="btn btn-primary" data-g-add>Abonar</button><button class="btn" data-g-out ${g.saved <= 0 ? 'disabled' : ''}>Retirar</button><button class="btn btn-ghost" data-g-hist>Historial</button>${g.reached ? '<button class="btn btn-ghost" data-g-bills>Repetir celebración</button>' : ''}</div>
     </div></article>`;
 }
@@ -1712,7 +1827,7 @@ VIEWS.ahorro = async function () {
   const head = '<div class="page-head"><h1>Ahorro</h1><div class="tools"><button class="btn btn-primary" id="g-new">+ Nueva meta</button></div></div>';
   v.innerHTML = head + '<div class="loading">Cargando…</div>';
   $('#g-new').addEventListener('click', () => goalModal());
-  const goals = await api('/savings');
+  const [goals] = await Promise.all([api('/savings'), loadMeta().catch(() => {})]);
   if (tok !== S.tok) return;
   v.innerHTML = head + (goals.length
     ? `<p class="muted" style="margin-bottom:12px">Tus metas son personales: nadie más las ve. La animación avanza a medida que te acercas al objetivo (puedes cambiarla en Ajustes).</p><div class="goals">${goals.map(goalCard).join('')}</div>`
@@ -1753,19 +1868,88 @@ VIEWS.ahorro = async function () {
   });
 };
 
+/* ── Dónde está guardada la plata de una meta, y con qué cuenta se abona o se retira ── */
+const placeIcon = (g) => (g.place === 'efectivo' ? 'cash' : g.place === 'bolsillo' ? IC.accIconName({ name: g.place_name, kind: 'billetera' }) : 'coins');
+const placeLabel = (g) => (g.place === 'efectivo' ? 'Guardado en efectivo' : g.place === 'bolsillo' ? `En un bolsillo de ${g.place_name || 'una cuenta'}` : `Guardado en ${g.place_name}`);
+const placeShort = (g) => (g.place === 'efectivo' ? 'tu efectivo guardado' : g.place === 'bolsillo' ? `bolsillo de ${g.place_name || 'una cuenta'}` : g.place_name);
+/** Las metas son personales: solo cuentas propias con plata (ni compartidas, ni deudas, ni tarjetas). */
+const cuentasAhorro = (extra) => S.accounts.filter((a) => !a.shared && !esDeuda(a) && a.kind !== 'tarjeta' && (!a.archived || a.id === extra));
+const pickAcc = (a, on) => `<button type="button" class="pick ${on ? 'on' : ''}" data-id="${a.id}" aria-pressed="${on}">${accBubble(a)}<span>${esc(accLabel(a))}</span></button>`;
+const pickOtro = (val, icon, txt, on) => `<button type="button" class="pick ${on ? 'on' : ''}" data-id="${val}" aria-pressed="${on}"><span class="ico acc">${IC.svg(icon)}</span><span>${txt}</span></button>`;
+/** Conecta una cuadrícula de botones con su campo oculto. */
+function bindPick(grid, input, onChange) {
+  grid.addEventListener('click', (e) => {
+    const b = e.target.closest('.pick'); if (!b) return;
+    input.value = b.dataset.id;
+    $$('.pick', grid).forEach((x) => { const on = x === b; x.classList.toggle('on', on); x.setAttribute('aria-pressed', String(on)); });
+    if (onChange) onChange();
+  });
+}
+/** Cuadrícula «de dónde sale / a dónde entra», con la opción de no tocar ninguna cuenta. */
+function accGrid(label, sel, none, noneLabel) {
+  return `<div class="field"><span class="lbl">${label}</span><input type="hidden" id="e-acc" value="${sel || ''}"><div class="pickgrid acc" id="e-grid" role="group" aria-label="${label}">
+    ${cuentasAhorro().map((a) => pickAcc(a, a.id === sel)).join('')}${none ? pickOtro('', 'swap', noneLabel, !sel) : ''}</div><small id="e-acc-hint"></small></div>`;
+}
+
+/** Un movimiento de la lista que en realidad es un abono o un retiro de una meta. */
+function savingTxModal(t) {
+  const abono = t.amount < 0;
+  openSheet(abono ? 'Abono a un ahorro' : 'Retiro de un ahorro', `<div class="card"><div class="kv"><span>${esc(t.description)}<small class="muted" style="display:block">${esc(dayLabel(t.date))}</small></span><b>${signedMoney(t.amount)}</b></div>
+      <div class="kv"><span>${abono ? 'Salió de' : 'Entró a'}</span><b>${esc(t.account_name)}</b></div>${t.note ? `<p class="muted" style="margin-top:8px">${esc(t.note)}</p>` : ''}</div>
+    <p class="muted" style="margin:12px 0">No cuenta como gasto ni como ingreso. Para cambiarlo, elimínalo y anótalo otra vez desde Ahorro.</p>
+    <p class="form-error" id="st-err" role="alert"></p>
+    <div class="actions"><button type="button" class="btn btn-danger" id="st-del">Eliminar</button><span class="grow"></span><button type="button" class="btn btn-primary" id="st-go">Ver en Ahorro</button></div>`, (ov) => {
+    $('#st-go', ov).addEventListener('click', () => { closeSheet(); location.hash = '#/ahorro'; });
+    $('#st-del', ov).addEventListener('click', async () => {
+      if (!confirm(abono ? '¿Eliminar este abono? La plata vuelve a la cuenta y se resta de la meta.' : '¿Eliminar este retiro? Se resta de la cuenta y vuelve a la meta.')) return;
+      try { await api('/transactions/' + t.id, { method: 'DELETE' }); closeSheet(); toast('Movimiento eliminado'); refresh(); } catch (e) { $('#st-err', ov).textContent = e.message; }
+    });
+  });
+}
+
+/** Al eliminar una meta con plata adentro, se pregunta a qué cuenta vuelve. */
+function deleteGoalModal(g) {
+  const accs = cuentasAhorro();
+  const def = (accs.find((a) => a.id === g.place_account_id) || accs.find((a) => a.kind === (g.place === 'efectivo' ? 'efectivo' : '')) || accs[0] || {}).id;
+  const sel = g.loose > 0.005 ? 0 : def;
+  openSheet(`Eliminar «${g.name}»`, `<form id="dgf"><p class="muted" style="margin-bottom:12px">Se borran la meta y su historial de abonos. Todavía tiene <b>${money(g.saved)}</b>.</p>
+    ${accGrid('¿A dónde vuelve esa plata?', sel, true, 'A ninguna cuenta')}
+    ${g.loose > 0.005 ? `<p class="muted" style="margin-bottom:12px">${money(g.loose)} se anotaron sin descontarlos de una cuenta. Si esa plata sigue contada en tu saldo, deja «A ninguna cuenta».</p>` : ''}
+    <p class="form-error" id="dg-err" role="alert"></p>
+    <div class="actions"><button type="button" class="btn" data-close>Cancelar</button><span class="grow"></span><button class="btn btn-danger">Eliminar meta</button></div></form>`, (ov) => {
+    bindPick($('#e-grid', ov), $('#e-acc', ov));
+    $('#dgf', ov).addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const a = $('#e-acc', ov).value;
+      const btns = $$('button', ov); btns.forEach((b) => { b.disabled = true; });
+      try { await api(`/savings/${g.id}${a ? '?to_account_id=' + a : ''}`, { method: 'DELETE' }); delete S.pigs[g.id]; closeSheet(); toast('Meta eliminada'); refresh(); }
+      catch (ex) { btns.forEach((b) => { b.disabled = false; }); $('#dg-err', ov).textContent = ex.message; }
+    });
+  });
+}
+
 function goalModal(g) {
   const editing = !!g;
+  const bolsillos = cuentasAhorro(g && g.place_account_id).filter((a) => a.kind !== 'efectivo');
+  const lugar = g ? (g.place === 'bolsillo' ? String(g.place_account_id || '') : g.place) : '';
   openSheet(editing ? 'Editar meta' : 'Nueva meta de ahorro', `<form id="gf" novalidate>
     <label class="field">¿Para qué estás ahorrando?<input class="input" id="g-name" maxlength="60" autocomplete="off" placeholder="Ej: Viaje a San Andrés" value="${esc(g ? g.name : '')}" required></label>
     <label class="field">Meta (cuánto quieres juntar)<input class="input" id="g-target" inputmode="decimal" autocomplete="off" placeholder="0" value="${g ? esc(String(g.target)) : ''}" required><small id="g-hint"></small></label>
     <label class="field">Fecha objetivo (opcional)<input class="input" type="date" id="g-deadline" value="${g && g.deadline ? esc(g.deadline) : ''}"></label>
+    <div class="field"><span class="lbl">¿Dónde vas a guardar la plata?</span><input type="hidden" id="g-place" value="${esc(lugar)}"><div class="pickgrid acc" id="g-places" role="group" aria-label="Dónde se guarda">
+      ${pickOtro('efectivo', 'cash', 'En efectivo', lugar === 'efectivo')}
+      ${bolsillos.map((a) => `<button type="button" class="pick ${lugar === String(a.id) ? 'on' : ''}" data-id="${a.id}" aria-pressed="${lugar === String(a.id)}">${accBubble(a)}<span>Bolsillo de ${esc(accLabel(a))}</span></button>`).join('')}
+      ${pickOtro('otro', 'coins', 'Otro lugar', lugar === 'otro')}</div></div>
+    <label class="field" id="g-other-box" ${lugar === 'otro' ? '' : 'hidden'}>¿Cuál?<input class="input" id="g-other" maxlength="60" autocomplete="off" placeholder="Ej: CDT, cooperativa, alcancía" value="${esc(g && g.place === 'otro' ? g.place_name : '')}"></label>
     <p class="form-error" id="g-err" role="alert"></p>
     <div class="actions">${editing ? '<button type="button" class="btn btn-danger" id="g-del">Eliminar</button>' : ''}<span class="grow"></span><button class="btn btn-primary">Guardar</button></div></form>`, (ov) => {
     const err = (m) => { $('#g-err', ov).textContent = m; };
     const target = $('#g-target', ov);
     const hint = () => { const n = parseMoney(target.value); $('#g-hint', ov).textContent = target.value.trim() ? (n === null ? 'Escribe solo números' : '= ' + money(Math.abs(n))) : ''; };
     target.addEventListener('input', hint); hint();
+    bindPick($('#g-places', ov), $('#g-place', ov), () => { $('#g-other-box', ov).hidden = $('#g-place', ov).value !== 'otro'; });
     if (editing) $('#g-del', ov).addEventListener('click', async () => {
+      if (g.saved > 0.005) { deleteGoalModal(g); return; }
       if (!confirm('¿Eliminar esta meta y todo su historial de abonos?')) return;
       try { await api('/savings/' + g.id, { method: 'DELETE' }); delete S.pigs[g.id]; closeSheet(); toast('Meta eliminada'); refresh(); } catch (e) { err(e.message); }
     });
@@ -1776,6 +1960,12 @@ function goalModal(g) {
       if (/[<>]/.test(name)) { err('No uses los signos < o > en los nombres'); return; }
       if (n === null || n <= 0) { err('Escribe una meta mayor que cero'); return; }
       const body = { name, target: n, deadline: $('#g-deadline', ov).value || null };
+      const p = $('#g-place', ov).value, otro = $('#g-other', ov).value.trim();
+      if (p === 'otro' && !otro) { err('Escribe dónde guardas este ahorro'); return; }
+      if (/[<>]/.test(otro)) { err('No uses los signos < o > en los nombres'); return; }
+      body.place = /^\d+$/.test(p) ? 'bolsillo' : p;
+      body.place_account_id = body.place === 'bolsillo' ? +p : null;
+      body.place_name = p === 'otro' ? otro : '';
       try { await api(editing ? '/savings/' + g.id : '/savings', { method: editing ? 'PUT' : 'POST', body }); closeSheet(); toast('Meta guardada'); refresh(); } catch (ex) { err(ex.message); }
     });
   });
@@ -1783,13 +1973,32 @@ function goalModal(g) {
 
 function entryModal(g, dir) {
   const out = dir < 0;
+  const accs = cuentasAhorro();
+  const last = store.get('ahorroAcc:' + g.id);   // la última cuenta usada con esta meta
+  const prefer = [accs.find((a) => String(a.id) === last), accs.find((a) => a.id === g.place_account_id), accs.find((a) => g.place === 'efectivo' && a.kind === 'efectivo'), accs.find((a) => a.id === +store.get('lastAcc')), accs[0]].find(Boolean);
+  // Lo que se ahorró sin descontarlo de una cuenta puede seguir en el saldo: al retirarlo, por defecto no se suma otra vez.
+  const sel = last === '' || (out && g.loose > 0.005) || !prefer ? 0 : prefer.id;
   openSheet(out ? `Retirar de «${g.name}»` : `Abonar a «${g.name}»`, `<form id="ef" novalidate>
     <label class="field">Monto<input class="input" id="e-amount" inputmode="decimal" autocomplete="off" placeholder="0" required><small id="e-hint">${out ? 'Disponible: ' + money(g.saved) : 'Te faltan ' + money(g.remaining)}</small></label>
+    ${out && g.place ? `<p class="place">${IC.svg(placeIcon(g))}<span>Sale de: ${esc(placeShort(g))}</span></p>` : ''}
+    ${accGrid(out ? '¿A dónde entra la plata?' : '¿De dónde sale la plata?', sel, true, 'No mover cuentas')}
+    ${out && g.loose > 0.005 ? `<p class="muted" style="margin-bottom:12px;font-size:13.5px">${money(g.loose)} de esta meta se anotaron sin descontarlos de una cuenta. Si esa plata sigue contada en tu saldo, deja «No mover cuentas».</p>` : ''}
+    ${!out && g.place ? `<p class="place">${IC.svg(placeIcon(g))}<span>Entra a: ${esc(placeShort(g))}</span></p>` : ''}
     <label class="field">Fecha<input class="input" type="date" id="e-date" value="${today()}" required></label>
     <label class="field">Nota (opcional)<input class="input" id="e-note" maxlength="200" autocomplete="off" placeholder="${out ? 'Ej: Imprevisto' : 'Ej: Prima de junio'}"></label>
     <p class="form-error" id="e-err" role="alert"></p>
     <div class="actions"><span class="grow"></span><button class="btn btn-primary">${out ? 'Retirar' : 'Abonar'}</button></div></form>`, (ov) => {
     const err = (m) => { $('#e-err', ov).textContent = m; };
+    const saldo = () => {
+      const a = accs.find((x) => x.id === +$('#e-acc', ov).value);
+      const n = Math.abs(parseMoney($('#e-amount', ov).value) || 0), fin = a ? a.balance + (out ? n : -n) : 0;
+      const h = $('#e-acc-hint', ov);
+      h.textContent = !a ? (out ? 'Se resta de la meta, pero no se suma a ninguna cuenta.' : 'Se suma a la meta, pero no se descuenta de ninguna cuenta.')
+        : n ? `${accLabel(a)} quedará en ${fin < 0 ? '−' : ''}${money(Math.abs(fin))}` : `En ${accLabel(a)} tienes ${a.balance < 0 ? '−' : ''}${money(Math.abs(a.balance))}`;
+      h.classList.toggle('over', !!a && !out && n > 0 && fin < 0);
+    };
+    bindPick($('#e-grid', ov), $('#e-acc', ov), saldo);
+    $('#e-amount', ov).addEventListener('input', saldo); saldo();
     $('#ef', ov).addEventListener('submit', async (e) => {
       e.preventDefault(); err('');
       const n = parseMoney($('#e-amount', ov).value);
@@ -1797,7 +2006,8 @@ function entryModal(g, dir) {
       if (out && Math.abs(n) > g.saved + 0.005) { err('No puedes retirar más de lo que has ahorrado'); return; }
       const btns = $$('button', ov); btns.forEach((b) => { b.disabled = true; });
       try {
-        const res = await api(`/savings/${g.id}/entries`, { method: 'POST', body: { amount: out ? -Math.abs(n) : Math.abs(n), date: $('#e-date', ov).value || null, note: $('#e-note', ov).value.trim() } });
+        const res = await api(`/savings/${g.id}/entries`, { method: 'POST', body: { amount: out ? -Math.abs(n) : Math.abs(n), date: $('#e-date', ov).value || null, note: $('#e-note', ov).value.trim(), account_id: +$('#e-acc', ov).value || null } });
+        store.set('ahorroAcc:' + g.id, $('#e-acc', ov).value);
         closeSheet();
         S.pigDrop = out ? null : g.id;
         S.celebrate = res.just_reached ? g.id : null;
@@ -1808,16 +2018,34 @@ function entryModal(g, dir) {
   });
 }
 
+/** Ponerle cuenta a un abono o retiro que se anotó sin ella. */
+function linkEntryModal(g, x) {
+  const abono = x.amount > 0, accs = cuentasAhorro();
+  if (!accs.length) { toast('Primero crea una cuenta en Más', true); return; }
+  openSheet(abono ? '¿De dónde salió este abono?' : '¿A dónde entró este retiro?', `<form id="lf"><p class="muted" style="margin-bottom:12px">${signedMoney(x.amount)} · ${esc(dayLabel(x.date))}. ${abono ? 'Se descontará del saldo de la cuenta que elijas.' : 'Se sumará al saldo de la cuenta que elijas.'}</p>
+    ${accGrid('Cuenta', accs[0].id, false)}
+    <p class="form-error" id="l-err" role="alert"></p>
+    <div class="actions"><span class="grow"></span><button class="btn btn-primary">Guardar</button></div></form>`, (ov) => {
+    bindPick($('#e-grid', ov), $('#e-acc', ov));
+    $('#lf', ov).addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try { await api(`/savings/${g.id}/entries/${x.id}/account`, { method: 'PUT', body: { account_id: +$('#e-acc', ov).value } }); closeSheet(); toast('Cuenta guardada'); refresh(); } catch (ex) { $('#l-err', ov).textContent = ex.message; }
+    });
+  });
+}
+
 async function historyModal(g) {
   let entries;
   try { entries = await api(`/savings/${g.id}/entries`); } catch (e) { toast(e.message, true); return; }
   openSheet(`Historial · ${g.name}`, entries.length
-    ? `<div class="card list flush" id="hist">${entries.map((x) => `<div class="row" style="cursor:default"><span class="row-main"><span class="row-title">${esc(x.note || (x.amount > 0 ? 'Abono' : 'Retiro'))}</span><span class="row-sub">${esc(dayLabel(x.date))}</span></span><span class="amt ${x.amount > 0 ? 'pos' : ''}">${signedMoney(x.amount)}</span><button class="icon-btn" data-del="${x.id}" aria-label="Quitar este registro">✕</button></div>`).join('')}</div>`
+    ? `<div class="card list flush" id="hist">${entries.map((x) => `<div class="row" style="cursor:default"><span class="row-main"><span class="row-title">${esc(x.note || (x.amount > 0 ? 'Abono' : 'Retiro'))}</span><span class="row-sub">${esc(dayLabel(x.date))}${x.account_name ? ` · ${x.amount > 0 ? 'salió de' : 'entró a'} ${esc(x.account_name)}` : ''}</span>${x.tx_id ? '' : `<button type="button" class="linkish" data-link="${x.id}">Sin cuenta · elegir</button>`}</span><span class="amt ${x.amount > 0 ? 'pos' : ''}">${signedMoney(x.amount)}</span><button class="icon-btn" data-del="${x.id}" aria-label="Quitar este registro">✕</button></div>`).join('')}</div>`
     : '<p class="muted">Todavía no hay abonos en esta meta.</p>', (ov) => {
     const box = $('#hist', ov);
     if (box) box.addEventListener('click', async (e) => {
+      const l = e.target.closest('[data-link]');
+      if (l) { linkEntryModal(g, entries.find((x) => x.id === +l.dataset.link)); return; }
       const b = e.target.closest('[data-del]');
-      if (!b || !confirm('¿Quitar este registro?')) return;
+      if (!b || !confirm(entries.find((x) => x.id === +b.dataset.del).tx_id ? '¿Quitar este registro? El saldo de la cuenta también vuelve a como estaba.' : '¿Quitar este registro?')) return;
       try { await api(`/savings/${g.id}/entries/${b.dataset.del}`, { method: 'DELETE' }); closeSheet(); toast('Registro eliminado'); refresh(); } catch (ex) { toast(ex.message, true); }
     });
   });
@@ -1923,6 +2151,61 @@ VIEWS.unirse = async function (params) {
   });
 };
 
+VIEWS.apariencia = async function () {
+  S.tok++;
+  const v = $('#view'), p = S.prefs;
+  const TABS = [['temas', 'Temas'], ['letra', 'Letra'], ['forma', 'Forma'], ['menu', 'Menú'], ['ahorro', 'Ahorro']];
+  const titulo = (t) => `<div class="group-title" style="padding-left:0">${t}</div>`;
+  const opciones = (key, lista, cls = 'themeseg') => `<div class="${cls}" role="group" data-key="${key}">${lista.map(([k, n]) => `<button type="button" data-val="${k}" aria-pressed="${p[key] === k}">${n}</button>`).join('')}</div>`;
+  const mio = (m) => p.palette === 'propia' && mismosColores(m, p.custom);
+  const cuerpo = {
+    temas: () => `${titulo('Claro u oscuro')}${opciones('mode', MODES)}
+      ${titulo('Mis temas')}<div class="palettes" id="mios">${p.mine.map((m, i) => `<div class="pal-wrap"><button type="button" class="pal" data-mio="${i}" aria-pressed="${mio(m)}">${muestras(m)}<b>${esc(m.name)}</b></button><button type="button" class="linkish" data-edit="${i}" aria-label="Editar ${esc(m.name)}">Editar</button></div>`).join('')}
+        ${p.mine.length < MAX_TEMAS ? '<button type="button" class="pal pal-propia" id="nuevo-tema"><b>+ Crear un tema</b><span class="muted" style="font-size:13px">Con tus colores</span></button>' : ''}</div>
+      ${titulo('Con versión clara y oscura')}<div class="palettes">${PALETTES.map(([k, n, c]) => `<button type="button" class="pal" data-pal="${k}" aria-pressed="${p.palette === k}"><span class="sw">${c.map((x) => `<i style="background:${x}"></i>`).join('')}</span><b>${n}</b></button>`).join('')}</div>
+      ${titulo('Más temas')}<div class="palettes">${TEMAS.map((t) => `<button type="button" class="pal pal-tema" data-pal="${t[0]}" aria-pressed="${p.palette === t[0]}"><span class="pal-banda" style="background:${t[3]}">${[t[2], t[4], t[5]].map((x) => `<i style="background:${x}"></i>`).join('')}</span><b>${t[1]}</b></button>`).join('')}</div>`,
+    letra: () => `${titulo('Tipo de letra')}<div class="palettes fuentes" role="group" data-key="font">${FONTS.map(([k, n]) => `<button type="button" class="pal" data-val="${k}" data-f="${k}" aria-pressed="${p.font === k}"><b>${n}</b><span>$ 85.000</span></button>`).join('')}</div>
+      ${titulo('Tamaño')}${opciones('size', SIZES)}`,
+    forma: () => `${titulo('Esquinas')}${opciones('corners', CORNERS)}${titulo('Botones')}${opciones('btns', BTNS, 'themeseg envuelve')}${titulo('Espacio')}${opciones('dense', DENSE)}
+      ${titulo('Efectos')}${EFECTOS.map(([k, n, max]) => `<label class="rango"><span>${n}<output data-o="${k}">${Math.round((p[k] / max) * 100)}%</output></span><input type="range" min="0" max="${max}" step="1" value="${p[k]}" data-r="${k}"></label>`).join('')}`,
+    menu: () => `${titulo('Menú de abajo')}${opciones('menu', MENUS)}`,
+    ahorro: () => `${titulo('Animación del ahorro')}<div class="anims" id="anims">${Object.entries(ANIMS).map(([k, n]) => `<button type="button" class="anim-opt" data-anim="${k}" aria-pressed="${p.anim === +k}"><div class="lot-prev" data-prev="${k}"></div><b>${n}</b></button>`).join('')}</div>`,
+  };
+  destroyLots();
+  v.innerHTML = pageHead('Apariencia') + `<a class="btn btn-ghost volver" href="#/ajustes">‹ Volver a Más</a>
+    <div class="look"><div class="look-mini" id="mini"></div><div class="card"><div class="look-tabs" role="group" aria-label="Qué cambiar">${TABS.map(([k, n]) => `<button type="button" class="chip" data-look="${k}" aria-pressed="${S.look === k}">${n}</button>`).join('')}</div>
+      <div id="look-body">${cuerpo[S.look]()}</div>
+      <p class="muted" style="margin-top:14px;font-size:13.5px">Se guarda solo en tu usuario y te acompaña en cualquier dispositivo.</p></div></div>`;
+  bindHead(() => {});
+  montarMini($('#mini'));
+  const marcar = (b, sel) => $$(sel).forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+  $('.look-tabs').addEventListener('click', (e) => { const b = e.target.closest('[data-look]'); if (b) { S.look = b.dataset.look; VIEWS.apariencia(); } });
+  $('#look-body').addEventListener('click', (e) => {
+    const t = (sel) => e.target.closest(sel);
+    let b;
+    if ((b = t('[data-edit]'))) temaModal(+b.dataset.edit);
+    else if (t('#nuevo-tema')) temaModal();
+    else if ((b = t('[data-mio]'))) {
+      const { name, ...custom } = S.prefs.mine[+b.dataset.mio];
+      savePrefs({ palette: 'propia', custom, mode: modoPara(custom, modoLibre()) });
+    } else if ((b = t('[data-pal]'))) {
+      const tema = temaDe(b.dataset.pal);   // cada tema se estrena en su modo; luego se puede cambiar arriba
+      savePrefs({ palette: b.dataset.pal, mode: tema ? tema[7] : modoLibre() });
+    } else if ((b = t('[data-anim]'))) savePrefs({ anim: +b.dataset.anim });
+    else if ((b = t('[data-val]'))) savePrefs({ [b.closest('[data-key]').dataset.key]: b.dataset.val });
+    if (!b || b.dataset.edit) return;
+    if (b.dataset.val) marcar(b, `[data-key="${b.closest('[data-key]').dataset.key}"] [data-val]`);
+    else if (b.dataset.anim) marcar(b, '[data-anim]');
+    else { marcar(b, '[data-pal], [data-mio]'); $$('[data-key="mode"] [data-val]').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.val === S.prefs.mode))); }
+  });
+  $$('[data-r]').forEach((r) => {
+    const k = r.dataset.r;
+    r.addEventListener('input', () => { $(`[data-o="${k}"]`).textContent = Math.round((r.value / r.max) * 100) + '%'; pintar({ ...S.prefs, [k]: +r.value }); });
+    r.addEventListener('change', () => savePrefs({ [k]: +r.value }));
+  });
+  if (window.lottie) $$('.lot-prev').forEach((el) => { lotLoad(el, 'ahorrando', +el.dataset.prev).then((a) => { if (a) a.goToAndStop(200, true); }).catch(() => {}); });
+};
+
 VIEWS.ajustes = async function () {
   const tok = ++S.tok;
   const v = $('#view');
@@ -1958,6 +2241,8 @@ VIEWS.ajustes = async function () {
       ${menuRow('#/importar', ICON.importar, 'Importar extracto del banco', 'Sube el archivo y la app anota todo por ti')}
       ${menuRow('#/extractos', ICON.movimientos, 'Extractos que ya subiste', 'La lista por mes, y deshacer una importación')}
       ${menuRow('#/presupuestos', ICON.presupuestos, 'Topes de gasto', 'Cuánto quieres gastar al mes en cada cosa')}
+      ${menuRow('#/apariencia', '<svg viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18c1.4 0 2-.9 2-1.8 0-1.5-1.3-1.7-1.3-2.9 0-.8.7-1.3 1.5-1.3H17a4 4 0 0 0 4-4c0-4.4-4-8-9-8z"/><path d="M7.5 12h.01M10 7.8h.01M15 7.8h.01"/></svg>', 'Apariencia', 'Temas, colores, letra, forma y menú')}
+      ${puedeBoton() ? menuRow('', '<svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="4"/><path d="M12 8.5v7M8.5 12h7"/></svg>', 'Anotar desde la pantalla de inicio', 'Pone un botón de gasto e ingreso en tu celular', 'poner-boton') : ''}
       ${menuRow('', '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.7.4-1 .9-1 1.7M12 17h.01"/></svg>', '¿Cómo funciona?', 'Una guía de un minuto', 'help')}
     </div>
     ${fold('acc', 'Mis cuentas', `<p class="muted" style="${pad}">Son los lugares de donde sale o entra tu plata: efectivo, Nequi, tu banco…</p>
@@ -1986,19 +2271,6 @@ VIEWS.ajustes = async function () {
         <select class="select" id="r-cat" aria-label="Categoría">${S.cats.map((c) => `<option value="${c.id}">${esc(c.name)}</option>`).join('')}</select>
         <button class="btn btn-primary">Agregar</button></form>
       <div class="actions" style="padding:0 16px 16px"><button class="btn" id="rules-apply">Aplicar a movimientos sin categoría</button></div>`, `<span class="count" aria-label="${rules.length} reglas">${rules.length}</span>`)}
-    ${fold('look', 'Apariencia', `<div style="padding:0 16px 16px"><div class="group-title" style="padding-left:0">Colores</div>
-      <div class="palettes" id="palettes">${PALETTES.map(([k, n, c]) => `<button type="button" class="pal" data-pal="${k}" aria-pressed="${S.prefs.palette === k}"><span class="sw">${c.map((x) => `<i style="background:${x}"></i>`).join('')}</span><b>${n}</b></button>`).join('')}
-        <button type="button" class="pal pal-propia" id="pal-propia" aria-pressed="${S.prefs.palette === 'propia'}"><span class="sw">${(S.prefs.custom ? [S.prefs.custom.accent, S.prefs.custom.bg, S.prefs.custom.income, S.prefs.custom.expense] : ['#e4572e', '#f3a712', '#2e86ab', '#7b2d8b']).map((x) => `<i style="background:${x}"></i>`).join('')}</span><b>${S.prefs.custom ? 'Mi gama' : '+ Crear la mía'}</b></button></div>
-      ${S.prefs.custom ? '<div class="actions" style="margin:0 0 12px"><button type="button" class="btn" id="pal-edit">Editar mi gama</button></div>' : ''}
-      <div class="group-title" style="padding-left:0">Claro u oscuro</div>
-      <div class="themeseg" id="modes" role="group" aria-label="Modo claro u oscuro">${MODES.map(([k, n]) => `<button type="button" data-mode="${k}" aria-pressed="${S.prefs.mode === k}">${n}</button>`).join('')}</div>
-      <div class="group-title" style="padding-left:0">Tamaño de la letra</div>
-      <div class="themeseg" id="sizes" role="group" aria-label="Tamaño de la letra">${SIZES.map(([k, n]) => `<button type="button" data-size-opt="${k}" aria-pressed="${S.prefs.size === k}">${n}</button>`).join('')}</div>
-      <div class="group-title" style="padding-left:0">Esquinas</div>
-      <div class="themeseg" id="corners" role="group" aria-label="Forma de las esquinas">${CORNERS.map(([k, n]) => `<button type="button" data-corner-opt="${k}" aria-pressed="${S.prefs.corners === k}">${n}</button>`).join('')}</div>
-      <div class="group-title" style="padding-left:0">Animación del ahorro</div>
-      <div class="anims" id="anims">${Object.entries(ANIMS).map(([k, n]) => `<button type="button" class="anim-opt" data-anim="${k}" aria-pressed="${S.prefs.anim === +k}"><div class="lot-prev" data-prev="${k}"></div><b>${n}</b></button>`).join('')}</div>
-      <p class="muted" style="margin-top:10px;font-size:13.5px">Se guardan en tu usuario y te acompañan en cualquier dispositivo.</p></div>`)}
     ${bk ? backupCard(bk, fold) : ''}
     ${fold('export', 'Descargar mis datos', `<div style="padding:0 16px 16px"><p class="muted" style="margin-bottom:12px;font-size:13.5px">Un archivo con todos tus movimientos. «Excel» sirve para abrirlo con Excel en español; «CSV» es el formato universal.</p>
       <div class="actions" style="margin:0"><a class="btn" href="/api/export.csv?fmt=excel" download>Todo · Excel</a><a class="btn" href="/api/export.csv?fmt=csv" download>Todo · CSV</a>${hasShared() ? '<a class="btn" href="/api/export.csv?fmt=excel&scope=shared" download>Compartidas · Excel</a>' : ''}<a class="btn" href="/api/export.csv?fmt=excel&month=${S.month}" download>${monthLabel(S.month)} · Excel</a></div></div>`)}
@@ -2031,30 +2303,9 @@ VIEWS.ajustes = async function () {
     try { await api('/settings/registro-abierto', { method: 'PUT', body: { open: nuevo } }); toast(nuevo ? 'Cualquiera puede crear su usuario' : 'Solo por invitación'); VIEWS.ajustes(); }
     catch (e) { toast(e.message, true); }
   });
-  $('#palettes').addEventListener('click', (e) => {
-    const b = e.target.closest('[data-pal]'); if (!b) return;
-    savePrefs({ palette: b.dataset.pal }); $$('#palettes .pal').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+  if ($('#poner-boton')) $('#poner-boton').addEventListener('click', () => {
+    if (!window.NummusNativo.ponerBoton()) toast('Tu pantalla de inicio no deja ponerlo desde aquí. Mantén el dedo en un espacio vacío, toca «Widgets» y busca Nummus.', true);
   });
-  $('#pal-propia').addEventListener('click', () => {
-    if (!S.prefs.custom || S.prefs.palette === 'propia') { gamaModal(); return; }
-    savePrefs({ palette: 'propia' }); VIEWS.ajustes();
-  });
-  if ($('#pal-edit')) $('#pal-edit').addEventListener('click', gamaModal);
-  const elegir = (caja, attr, key) => $(caja).addEventListener('click', (e) => {
-    const b = e.target.closest(`[data-${attr}]`); if (!b) return;
-    savePrefs({ [key]: b.getAttribute('data-' + attr) }); $$(`[data-${attr}]`).forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
-  });
-  elegir('#sizes', 'size-opt', 'size');
-  elegir('#corners', 'corner-opt', 'corners');
-  $('#modes').addEventListener('click', (e) => {
-    const b = e.target.closest('[data-mode]'); if (!b) return;
-    savePrefs({ mode: b.dataset.mode }); $$('[data-mode]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
-  });
-  $('#anims').addEventListener('click', (e) => {
-    const b = e.target.closest('[data-anim]'); if (!b) return;
-    savePrefs({ anim: +b.dataset.anim }); $$('[data-anim]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
-  });
-  if (window.lottie) $$('.lot-prev').forEach((el) => { lotLoad(el, 'ahorrando', +el.dataset.prev).then((a) => { if (a) a.goToAndStop(200, true); }).catch(() => {}); });
   bindBackup(bk);
   $('#add-acc').addEventListener('click', () => accountModal());
   $('#join-acc').addEventListener('click', () => joinModal());

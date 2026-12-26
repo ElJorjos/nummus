@@ -126,13 +126,31 @@ def owner_only(user: dict = Depends(current_user)) -> dict:
     return user
 
 
-PALETTES = ("bosque", "oceano", "atardecer", "lavanda", "rosa", "grafito", "propia")
 SIZES = ("normal", "grande", "enorme")
 CORNERS = ("recta", "suave", "redonda")
 MODES = ("auto", "light", "dark")
-DEFAULT_PREFS = {"palette": "bosque", "mode": "auto", "anim": 1, "custom": None, "size": "normal", "corners": "suave"}
+FONTS = ("sistema", "nunito", "quicksand", "baloo", "fredoka", "comfortaa", "lexend", "poppins")
+BTNS = ("auto", "redondos", "suaves", "rectos")
+DENSE = ("normal", "compacta")
+MENUS = ("texto", "iconos")
+EFFECTS = {"glow": 100, "tint": 20, "glass": 60}  # resplandor, color y transparencia de las tarjetas: el máximo de cada uno
+MAX_THEMES = 12
+PALETTE_RE = r"^(bosque|oceano|atardecer|lavanda|rosa|grafito|propia|t-[a-z-]{2,30})$"  # t-…: los temas listos de app.js
+DEFAULT_PREFS = {"palette": "bosque", "mode": "auto", "anim": 1, "custom": None, "size": "normal", "corners": "suave",
+                 "mine": [], "font": "sistema", "btns": "auto", "dense": "normal", "menu": "texto",
+                 "glow": 0, "tint": 0, "glass": 0}
 HEX_COLOR = r"^#[0-9a-fA-F]{6}$"
 CUSTOM_KEYS = ("accent", "bg", "income", "expense")
+
+
+def clean_colors(c) -> Optional[dict]:
+    """Los cuatro colores de una gama y, si viene, el de avisos. None si algo no es un color."""
+    if not isinstance(c, dict) or not all(re.fullmatch(HEX_COLOR, str(c.get(k, ""))) for k in CUSTOM_KEYS):
+        return None
+    out = {k: c[k] for k in CUSTOM_KEYS}
+    if re.fullmatch(HEX_COLOR, str(c.get("warn", ""))):
+        out["warn"] = c["warn"]
+    return out
 
 
 def user_prefs(u) -> dict:
@@ -143,20 +161,23 @@ def user_prefs(u) -> dict:
         raw = {}
     if not isinstance(raw, dict):
         raw = {}
-    p = dict(DEFAULT_PREFS)
-    if raw.get("palette") in PALETTES:
+    p = {**DEFAULT_PREFS, "mine": []}
+    if re.fullmatch(PALETTE_RE, str(raw.get("palette", ""))):
         p["palette"] = raw["palette"]
-    if raw.get("mode") in MODES:
-        p["mode"] = raw["mode"]
     if raw.get("anim") in (1, 2, 3):
         p["anim"] = raw["anim"]
-    if raw.get("size") in SIZES:
-        p["size"] = raw["size"]
-    if raw.get("corners") in CORNERS:
-        p["corners"] = raw["corners"]
-    cu = raw.get("custom")
-    if isinstance(cu, dict) and all(re.fullmatch(HEX_COLOR, str(cu.get(k, ""))) for k in CUSTOM_KEYS):
-        p["custom"] = {k: cu[k] for k in CUSTOM_KEYS}
+    for key, options in (("mode", MODES), ("size", SIZES), ("corners", CORNERS), ("font", FONTS),
+                         ("btns", BTNS), ("dense", DENSE), ("menu", MENUS)):
+        if raw.get(key) in options:
+            p[key] = raw[key]
+    for key, top in EFFECTS.items():
+        if type(raw.get(key)) is int and 0 <= raw[key] <= top:
+            p[key] = raw[key]
+    p["custom"] = clean_colors(raw.get("custom"))
+    for t in raw["mine"][:MAX_THEMES] if isinstance(raw.get("mine"), list) else []:
+        colors = clean_colors(t)
+        if colors and isinstance(t.get("name"), str) and t["name"].strip():
+            p["mine"].append({"name": t["name"].strip()[:30], **colors})
     if p["palette"] == "propia" and not p["custom"]:
         p["palette"] = DEFAULT_PREFS["palette"]
     return p
@@ -345,20 +366,33 @@ class ProfileIn(BaseModel):
 
 
 class CustomColors(BaseModel):
-    """La gama propia: cuatro colores; el resto de tonos los calcula la página."""
+    """Los colores de un tema propio; el resto de tonos los calcula la página."""
     accent: str = Field(pattern=HEX_COLOR)
     bg: str = Field(pattern=HEX_COLOR)
     income: str = Field(pattern=HEX_COLOR)
     expense: str = Field(pattern=HEX_COLOR)
+    warn: Optional[str] = Field(default=None, pattern=HEX_COLOR)
+
+
+class NamedTheme(CustomColors):
+    name: str = Field(min_length=1, max_length=30)
 
 
 class PrefsIn(BaseModel):
-    palette: Literal["bosque", "oceano", "atardecer", "lavanda", "rosa", "grafito", "propia"] = "bosque"
+    palette: str = Field(default="bosque", pattern=PALETTE_RE)
     mode: Literal["auto", "light", "dark"] = "auto"
     anim: Literal[1, 2, 3] = 1
     custom: Optional[CustomColors] = None
     size: Literal["normal", "grande", "enorme"] = "normal"
     corners: Literal["recta", "suave", "redonda"] = "suave"
+    mine: list[NamedTheme] = Field(default_factory=list, max_length=MAX_THEMES)
+    font: Literal["sistema", "nunito", "quicksand", "baloo", "fredoka", "comfortaa", "lexend", "poppins"] = "sistema"
+    btns: Literal["auto", "redondos", "suaves", "rectos"] = "auto"
+    dense: Literal["normal", "compacta"] = "normal"
+    menu: Literal["texto", "iconos"] = "texto"
+    glow: int = Field(default=0, ge=0, le=EFFECTS["glow"])
+    tint: int = Field(default=0, ge=0, le=EFFECTS["tint"])
+    glass: int = Field(default=0, ge=0, le=EFFECTS["glass"])
 
 
 class BackupCfgIn(BaseModel):
@@ -978,11 +1012,13 @@ def list_transactions(
             "JOIN accounts a ON a.id = t.account_id LEFT JOIN users u ON u.id = t.created_by")
     with db() as con:
         agg = con.execute(
-            "SELECT COUNT(*) AS n, COALESCE(SUM(CASE WHEN t.amount>0 THEN t.amount END),0) AS inc, "
-            f"COALESCE(-SUM(CASE WHEN t.amount<0 THEN t.amount END),0) AS exp {join} WHERE {where}", params
+            # lo que va o viene del ahorro no es gasto ni ingreso
+            "SELECT COUNT(*) AS n, COALESCE(SUM(CASE WHEN t.amount>0 AND t.source!='saving' THEN t.amount END),0) AS inc, "
+            f"COALESCE(-SUM(CASE WHEN t.amount<0 AND t.source!='saving' THEN t.amount END),0) AS exp {join} WHERE {where}", params
         ).fetchone()
         items = rows(con.execute(
             "SELECT t.id, t.date, t.amount, t.description, t.note, t.account_id, t.category_id, t.source, t.transfer_id, "
+            "(SELECT e.goal_id FROM savings_entries e WHERE e.tx_id = t.id) AS goal_id, "
             "t.created_by, u.display_name AS created_by_name, "
             "(SELECT COUNT(*) FROM account_members x WHERE x.account_id = t.account_id) > 1 AS shared, "
             "c.name AS category_name, c.color AS category_color, c.kind AS category_kind, c.icon AS category_icon, a.name AS account_name "
@@ -1029,6 +1065,8 @@ def update_transaction(tx_id: int, body: TxnIn, user: dict = Depends(current_use
         _tx_account(con, user["id"], tx_id)
         if con.execute("SELECT transfer_id FROM transactions WHERE id=?", (tx_id,)).fetchone()["transfer_id"]:
             raise HTTPException(400, "Esto es una transferencia: edítala desde su propio formulario")
+        if _linked_goals(con, [tx_id]):
+            raise HTTPException(400, "Este movimiento es de una meta de ahorro: bórralo y vuelve a anotarlo desde Ahorro")
         require_account(con, user["id"], body.account_id)  # también la cuenta de destino si se movió
         _check_category(con, body.category_id)
         con.execute(
@@ -1042,11 +1080,13 @@ def update_transaction(tx_id: int, body: TxnIn, user: dict = Depends(current_use
 def delete_transaction(tx_id: int, user: dict = Depends(current_user)):
     with db() as con:
         _tx_account(con, user["id"], tx_id)
+        goals = _linked_goals(con, [tx_id])
         tid = con.execute("SELECT transfer_id FROM transactions WHERE id=?", (tx_id,)).fetchone()["transfer_id"]
         if tid:  # una transferencia son dos movimientos: nunca se deja medio suelto
             con.execute("DELETE FROM transactions WHERE transfer_id=?", (tid,))
         else:
             con.execute("DELETE FROM transactions WHERE id=?", (tx_id,))
+        _goals_after_delete(con, goals)
     return {"ok": True}
 
 
@@ -1145,9 +1185,11 @@ def delete_transactions(body: IdList, user: dict = Depends(current_user)):
                 tids.add(r["transfer_id"])
         if not mine:
             raise HTTPException(404, "No encontré esos movimientos")
+        goals = _linked_goals(con, mine)
         n = con.execute(f"DELETE FROM transactions WHERE id IN ({','.join('?' * len(mine))})", mine).rowcount
         for t in tids:
             n += con.execute("DELETE FROM transactions WHERE transfer_id=?", (t,)).rowcount
+        _goals_after_delete(con, goals)
     return {"deleted": n}
 
 
@@ -1163,7 +1205,8 @@ def categorize_transactions(body: Categorize, user: dict = Depends(current_user)
         if not mine:
             raise HTTPException(404, "No encontré esos movimientos")
         n = con.execute(
-            f"UPDATE transactions SET category_id=? WHERE id IN ({','.join('?' * len(mine))})",
+            f"UPDATE transactions SET category_id=? WHERE id IN ({','.join('?' * len(mine))}) "
+            "AND id NOT IN (SELECT tx_id FROM savings_entries WHERE tx_id IS NOT NULL)",  # un abono no pasa a ser gasto
             [body.category_id] + mine).rowcount
     return {"updated": n}
 
@@ -1296,6 +1339,9 @@ def summary(month: str, scope: Scope = "private", user: dict = Depends(current_u
             "AND t.date >= ? AND t.date < ?", (uid, start, end)
         ).fetchone()[0]
         accounts = [a for a in accounts_for(con, uid, include_archived=False) if a["shared"] == (scope == "shared")]
+        # Solo lo que salió de una cuenta: lo anotado «sin mover cuentas» podría seguir contado en el saldo.
+        apart = con.execute("SELECT COALESCE(SUM(e.amount),0) FROM savings_entries e JOIN savings_goals g ON g.id = e.goal_id "
+                            "WHERE g.user_id=? AND e.tx_id IS NOT NULL", (uid,)).fetchone()[0] if scope == "private" else 0
 
     return {
         "scope": scope, "month": month, "income": income, "expense": expense, "net": round(income - expense, 2),
@@ -1304,6 +1350,7 @@ def summary(month: str, scope: Scope = "private", user: dict = Depends(current_u
         "expense_by_category": exp_cats, "income_by_category": inc_cats,
         "daily": list(daily.values()), "trend": trend, "top_expenses": top,
         "budgets": budgets, "uncategorized": uncategorized, "accounts": accounts,
+        "saved_apart": round(max(apart, 0), 2),
     }
 
 
@@ -1313,12 +1360,20 @@ class GoalIn(BaseModel):
     name: str = Field(min_length=1, max_length=60)
     target: float = Field(gt=0, lt=1e12)
     deadline: Optional[str] = None
+    place: Literal["", "efectivo", "bolsillo", "otro"] = ""
+    place_account_id: Optional[int] = None
+    place_name: str = Field(default="", max_length=60)
 
-    _v_name = field_validator("name")(lambda cls, v: plain_name(v))
+    _v_name = field_validator("name", "place_name")(lambda cls, v: plain_name(v))
+
+
+class EntryAccountIn(BaseModel):
+    account_id: int
 
 
 class EntryIn(BaseModel):
     amount: float
+    account_id: Optional[int] = None  # de dónde sale el abono o a dónde entra el retiro; None = no mover cuentas
     date: Optional[str] = None
     note: str = Field(default="", max_length=200)
 
@@ -1330,6 +1385,54 @@ def _goal(con, user_id: int, goal_id: int):
     if not g:
         raise HTTPException(404, "Meta no encontrada")
     return g
+
+
+def _linked_goals(con, tx_ids) -> list:
+    """Metas a las que pertenecen esos movimientos (abonos o retiros hechos con una cuenta)."""
+    return [r[0] for r in con.execute(
+        f"SELECT DISTINCT goal_id FROM savings_entries WHERE tx_id IN ({','.join('?' * len(tx_ids))})", list(tx_ids))]
+
+
+def _goals_after_delete(con, goal_ids):
+    """Al borrar un movimiento de ahorro se borra su abono: la meta no puede quedar en negativo."""
+    for gid in goal_ids:
+        if _saved(con, gid) < -0.005:
+            raise HTTPException(400, "Borrar ese abono dejaría la meta de ahorro en negativo: borra primero el retiro")
+        _sync_reached(con, con.execute("SELECT * FROM savings_goals WHERE id=?", (gid,)).fetchone())
+
+
+def _saving_account(con, user_id: int, account_id: int):
+    """Cuenta con la que se puede ahorrar: propia, sin compartir y que no sea una deuda."""
+    require_account(con, user_id, account_id)
+    a = con.execute("SELECT id, name, kind, (SELECT COUNT(*) FROM account_members m WHERE m.account_id = a.id) AS n "
+                    "FROM accounts a WHERE id=?", (account_id,)).fetchone()
+    if a["n"] > 1:
+        raise HTTPException(400, "Las metas son personales: elige una cuenta que no sea compartida")
+    if a["kind"] in ("deuda", "tarjeta"):
+        raise HTTPException(400, "Elige una cuenta donde tengas plata, no una deuda ni una tarjeta de crédito")
+    return a
+
+
+def _saving_tx(con, user_id: int, g, account_id: int, d: str, amt: float, note: str) -> int:
+    """El movimiento en la cuenta: un abono (amt > 0) la baja y un retiro la sube. No es gasto ni ingreso."""
+    _saving_account(con, user_id, account_id)
+    desc = ("Ahorro: " if amt > 0 else "Retiro de ahorro: ") + g["name"]
+    return con.execute(
+        "INSERT INTO transactions(date, amount, description, note, account_id, category_id, source, created_by) "
+        "VALUES (?,?,?,?,?,?, 'saving', ?)", (d, -amt, desc, note, account_id, _transfer_category(con), user_id)).lastrowid
+
+
+def _place(con, user_id: int, body) -> tuple:
+    if body.place == "bolsillo":
+        if body.place_account_id is None:
+            raise HTTPException(400, "Elige de qué cuenta es el bolsillo")
+        a = _saving_account(con, user_id, body.place_account_id)
+        return "bolsillo", a["id"], a["name"]
+    if body.place == "otro":
+        if not body.place_name:
+            raise HTTPException(400, "Escribe dónde guardas este ahorro")
+        return "otro", None, body.place_name
+    return body.place, None, ""
 
 
 def _saved(con, goal_id: int) -> float:
@@ -1349,8 +1452,12 @@ def _sync_reached(con, g) -> bool:
 def _goal_out(con, g) -> dict:
     saved = _saved(con, g["id"])
     last = con.execute("SELECT MAX(date) FROM savings_entries WHERE goal_id=?", (g["id"],)).fetchone()[0]
+    loose = con.execute("SELECT COALESCE(SUM(amount),0) FROM savings_entries WHERE goal_id=? AND tx_id IS NULL", (g["id"],)).fetchone()[0]
+    pa = con.execute("SELECT name FROM accounts WHERE id=?", (g["place_account_id"],)).fetchone()
     return {
         "id": g["id"], "name": g["name"], "target": g["target"], "deadline": g["deadline"],
+        "place": g["place"], "place_account_id": g["place_account_id"], "place_name": pa["name"] if pa else g["place_name"],
+        "loose": round(loose, 2),  # ahorrado sin descontarlo de ninguna cuenta
         "saved": saved, "remaining": round(max(g["target"] - saved, 0), 2),
         "pct": round(min(100 * saved / g["target"], 100), 1) if saved > 0 else 0,
         "reached": saved >= g["target"], "reached_at": g["reached_at"], "last_entry": last,
@@ -1375,8 +1482,9 @@ def create_goal(body: GoalIn, user: dict = Depends(current_user)):
         n = con.execute("SELECT COUNT(*) FROM savings_goals WHERE user_id=?", (user["id"],)).fetchone()[0]
         if n >= 50:
             raise HTTPException(400, "Llegaste al máximo de 50 metas")
-        cur = con.execute("INSERT INTO savings_goals(user_id, name, target, deadline) VALUES (?,?,?,?)",
-                          (user["id"], body.name, round(body.target, 2), _deadline(body.deadline)))
+        cur = con.execute("INSERT INTO savings_goals(user_id, name, target, deadline, place, place_account_id, place_name) "
+                          "VALUES (?,?,?,?,?,?,?)", (user["id"], body.name, round(body.target, 2), _deadline(body.deadline),
+                                                     *_place(con, user["id"], body)))
     return {"id": cur.lastrowid}
 
 
@@ -1386,14 +1494,22 @@ def update_goal(goal_id: int, body: GoalIn, user: dict = Depends(current_user)):
         g = _goal(con, user["id"], goal_id)
         con.execute("UPDATE savings_goals SET name=?, target=?, deadline=? WHERE id=?",
                     (body.name, round(body.target, 2), _deadline(body.deadline), goal_id))
+        same = body.place == g["place"] == "bolsillo" and body.place_account_id == g["place_account_id"]
+        if "place" in body.model_fields_set and not same:  # si no cambió, vale aunque esa cuenta ahora esté compartida
+            con.execute("UPDATE savings_goals SET place=?, place_account_id=?, place_name=? WHERE id=?",
+                        (*_place(con, user["id"], body), goal_id))
         _sync_reached(con, con.execute("SELECT * FROM savings_goals WHERE id=?", (goal_id,)).fetchone())
     return {"ok": True}
 
 
 @app.delete("/api/savings/{goal_id}")
-def delete_goal(goal_id: int, user: dict = Depends(current_user)):
+def delete_goal(goal_id: int, to_account_id: Optional[int] = None, user: dict = Depends(current_user)):
+    """Borra la meta. Con to_account_id, lo que quede ahorrado vuelve a esa cuenta."""
     with db() as con:
-        _goal(con, user["id"], goal_id)
+        g = _goal(con, user["id"], goal_id)
+        left = _saved(con, goal_id)
+        if to_account_id is not None and left > 0.005:
+            _saving_tx(con, user["id"], g, to_account_id, date.today().isoformat(), -left, "La meta se eliminó")
         con.execute("DELETE FROM savings_goals WHERE id=?", (goal_id,))
     return {"ok": True}
 
@@ -1403,7 +1519,9 @@ def list_entries(goal_id: int, user: dict = Depends(current_user)):
     with db() as con:
         _goal(con, user["id"], goal_id)
         return rows(con.execute(
-            "SELECT id, date, amount, note FROM savings_entries WHERE goal_id=? ORDER BY date DESC, id DESC LIMIT 500",
+            "SELECT e.id, e.date, e.amount, e.note, e.tx_id, t.account_id, a.name AS account_name FROM savings_entries e "
+            "LEFT JOIN transactions t ON t.id = e.tx_id LEFT JOIN accounts a ON a.id = t.account_id "
+            "WHERE e.goal_id=? ORDER BY e.date DESC, e.id DESC LIMIT 500",
             (goal_id,)))
 
 
@@ -1416,23 +1534,41 @@ def add_entry(goal_id: int, body: EntryIn, user: dict = Depends(current_user)):
         was = _saved(con, goal_id)
         if was + amt < -0.005:
             raise HTTPException(400, "No puedes retirar más de lo que has ahorrado en esta meta")
-        con.execute("INSERT INTO savings_entries(goal_id, date, amount, note) VALUES (?,?,?,?)", (goal_id, d, amt, body.note))
+        tx = None if body.account_id is None else _saving_tx(con, user["id"], g, body.account_id, d, amt, body.note)
+        con.execute("INSERT INTO savings_entries(goal_id, date, amount, note, tx_id) VALUES (?,?,?,?,?)", (goal_id, d, amt, body.note, tx))
         done = _sync_reached(con, g)
         out = _goal_out(con, con.execute("SELECT * FROM savings_goals WHERE id=?", (goal_id,)).fetchone())
     out["just_reached"] = done and was < g["target"]
     return out
 
 
+@app.put("/api/savings/{goal_id}/entries/{entry_id}/account")
+def link_entry(goal_id: int, entry_id: int, body: EntryAccountIn, user: dict = Depends(current_user)):
+    """Le pone cuenta a un abono o retiro que se anotó sin ella, y mueve el saldo de esa cuenta."""
+    with db() as con:
+        g = _goal(con, user["id"], goal_id)
+        e = con.execute("SELECT * FROM savings_entries WHERE id=? AND goal_id=?", (entry_id, goal_id)).fetchone()
+        if not e:
+            raise HTTPException(404, "Abono no encontrado")
+        if e["tx_id"]:
+            raise HTTPException(400, "Ese registro ya tiene cuenta")
+        tx = _saving_tx(con, user["id"], g, body.account_id, e["date"], e["amount"], e["note"])
+        con.execute("UPDATE savings_entries SET tx_id=? WHERE id=?", (tx, entry_id))
+    return {"ok": True}
+
+
 @app.delete("/api/savings/{goal_id}/entries/{entry_id}")
 def delete_entry(goal_id: int, entry_id: int, user: dict = Depends(current_user)):
     with db() as con:
         g = _goal(con, user["id"], goal_id)
-        e = con.execute("SELECT amount FROM savings_entries WHERE id=? AND goal_id=?", (entry_id, goal_id)).fetchone()
+        e = con.execute("SELECT amount, tx_id FROM savings_entries WHERE id=? AND goal_id=?", (entry_id, goal_id)).fetchone()
         if not e:
             raise HTTPException(404, "Abono no encontrado")
         if _saved(con, goal_id) - e["amount"] < -0.005:
             raise HTTPException(400, "Quitar este abono dejaría la meta en negativo")
         con.execute("DELETE FROM savings_entries WHERE id=?", (entry_id,))
+        if e["tx_id"]:  # la plata vuelve a la cuenta de donde salió
+            con.execute("DELETE FROM transactions WHERE id=?", (e["tx_id"],))
         _sync_reached(con, g)
     return {"ok": True}
 
@@ -1562,7 +1698,7 @@ def import_preview(
         lo, hi = min(r["date"] for r in out), max(r["date"] for r in out)
         manual = {  # lo que ya anotaste a mano o registraste como transferencia, para no duplicarlo
             (r["date"], round(r["amount"], 2)) for r in con.execute(
-                "SELECT date, amount FROM transactions WHERE account_id=? AND source IN ('manual','transfer') "
+                "SELECT date, amount FROM transactions WHERE account_id=? AND source IN ('manual','transfer','saving') "
                 "AND date BETWEEN ? AND ?", (account_id, lo, hi)
             )
         }
