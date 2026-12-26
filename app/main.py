@@ -126,9 +126,13 @@ def owner_only(user: dict = Depends(current_user)) -> dict:
     return user
 
 
-PALETTES = ("bosque", "oceano", "atardecer", "lavanda", "rosa", "grafito")
+PALETTES = ("bosque", "oceano", "atardecer", "lavanda", "rosa", "grafito", "propia")
+SIZES = ("normal", "grande", "enorme")
+CORNERS = ("recta", "suave", "redonda")
 MODES = ("auto", "light", "dark")
-DEFAULT_PREFS = {"palette": "bosque", "mode": "auto", "anim": 1}
+DEFAULT_PREFS = {"palette": "bosque", "mode": "auto", "anim": 1, "custom": None, "size": "normal", "corners": "suave"}
+HEX_COLOR = r"^#[0-9a-fA-F]{6}$"
+CUSTOM_KEYS = ("accent", "bg", "income", "expense")
 
 
 def user_prefs(u) -> dict:
@@ -146,6 +150,15 @@ def user_prefs(u) -> dict:
         p["mode"] = raw["mode"]
     if raw.get("anim") in (1, 2, 3):
         p["anim"] = raw["anim"]
+    if raw.get("size") in SIZES:
+        p["size"] = raw["size"]
+    if raw.get("corners") in CORNERS:
+        p["corners"] = raw["corners"]
+    cu = raw.get("custom")
+    if isinstance(cu, dict) and all(re.fullmatch(HEX_COLOR, str(cu.get(k, ""))) for k in CUSTOM_KEYS):
+        p["custom"] = {k: cu[k] for k in CUSTOM_KEYS}
+    if p["palette"] == "propia" and not p["custom"]:
+        p["palette"] = DEFAULT_PREFS["palette"]
     return p
 
 
@@ -331,10 +344,21 @@ class ProfileIn(BaseModel):
     _v_email = field_validator("email")(lambda cls, v: clean_email(v))
 
 
+class CustomColors(BaseModel):
+    """La gama propia: cuatro colores; el resto de tonos los calcula la página."""
+    accent: str = Field(pattern=HEX_COLOR)
+    bg: str = Field(pattern=HEX_COLOR)
+    income: str = Field(pattern=HEX_COLOR)
+    expense: str = Field(pattern=HEX_COLOR)
+
+
 class PrefsIn(BaseModel):
-    palette: Literal["bosque", "oceano", "atardecer", "lavanda", "rosa", "grafito"] = "bosque"
+    palette: Literal["bosque", "oceano", "atardecer", "lavanda", "rosa", "grafito", "propia"] = "bosque"
     mode: Literal["auto", "light", "dark"] = "auto"
     anim: Literal[1, 2, 3] = 1
+    custom: Optional[CustomColors] = None
+    size: Literal["normal", "grande", "enorme"] = "normal"
+    corners: Literal["recta", "suave", "redonda"] = "suave"
 
 
 class BackupCfgIn(BaseModel):

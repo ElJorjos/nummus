@@ -167,6 +167,7 @@ Una copia en el mismo disco no te protege si el disco falla: descarga alguna de 
 ## Apariencia y correo
 
 * **Ajustes → Apariencia:** cada persona elige su paleta de colores (Bosque, Océano, Atardecer, Lavanda, Rosa, Grafito), el modo (automático, claro u oscuro) y la animación del ahorro (cerdito, pixel o medalla). Se guarda en su usuario y la acompaña en cualquier dispositivo. Las animaciones son Lottie (`app/static/anim/`, `ahorrando-N.json` y `meta-N.json`); la librería va incluida (`app/static/vendor/lottie_light.min.js`), no se descarga nada de internet.
+* **Mi gama de colores:** en la misma sección, «+ Crear la mía» deja elegir color principal, fondo, ingresos y gastos, viendo el cambio en vivo. Los demás tonos se calculan solos para claro y oscuro, y los textos se corrigen para que se lean. También se elige el tamaño de la letra y la forma de las esquinas. Sin conexión el cambio se aplica en el dispositivo y se manda al servidor al volver.
 * **Correo electrónico:** opcional al crear el usuario y editable en *Ajustes → Mi usuario* (único por persona). Por ahora **solo se guarda**: la app no envía correos. Sirve para que el propietario identifique a quien pide recuperar su acceso y use *Nueva contraseña* en Personas.
 
 ## Pruebas
@@ -273,6 +274,8 @@ La app se puede abrir y usar sin señal. Funciona así:
 - Abajo aparece un aviso: «Sin conexión · N por enviar».
 - Cuando vuelve la conexión se envían solos (también al volver a abrir la app). Cada movimiento lleva un identificador propio del dispositivo, así que si se reenvía no se duplica.
 - Lo que **no** funciona sin conexión: importar extractos, editar o borrar movimientos, transferencias, presupuestos, ahorro y los ajustes. Para eso hace falta el servidor.
+- Con el servidor apagado la app no espera: si en unos segundos no contesta, abre con lo último guardado y el aviso dice de cuándo son los datos. En el APK entra directo, sin preguntar. Cada tanto comprueba si el servidor volvió, y «Reintentar» lo comprueba en el momento.
+- Al entrar con conexión se guardan solas las pantallas principales del mes (Inicio, Movimientos, Ahorro y topes), aunque no las abras.
 - Si el servidor rechaza alguno al enviarlo (por ejemplo, porque borraste la cuenta), el aviso lo marca como «con error» y puedes verlo y quitarlo de la cola.
 
 Esto sirve igual en el navegador del celular y dentro de la app de Android, porque es la misma página.
@@ -367,5 +370,7 @@ Si ya tenías la app añadida a la pantalla de inicio del celular, quítala y vu
 El APK no lleva la app adentro: abre tu servidor por Tailscale. Así hay una sola base de datos, con cuentas compartidas, y gracias al modo sin conexión también sirve sin señal. Por eso solo hay que compilarlo una vez: los cambios de la app llegan al actualizar el servidor.
 
 El proyecto está en `app-android/` y lo compila GitHub en sus propias máquinas (`.github/workflows/android.yml`), así que no necesitas instalar el SDK de Android. El paso a paso, desde crear la cuenta de GitHub hasta instalar el APK en el celular, está en `GUIA-GITHUB.md`. Cada compilación publica además el APK como «release», con un enlace fijo de descarga que sirve sin cuenta de GitHub.
+
+El botón «atrás» del celular lo maneja `app-android/native/MainActivity.java`: cierra lo que esté abierto, si no vuelve a Inicio, y en Inicio hay que tocarlo dos veces para salir.
 
 La dirección del servidor **no va dentro del APK**: la app la pregunta la primera vez que se abre y la guarda en el teléfono. Por eso el APK es genérico (sirve para cualquiera con su propio servidor), publicarlo no revela nada de tu red, y si tu dirección cambia basta corregirla en la app.

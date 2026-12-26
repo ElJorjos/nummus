@@ -426,8 +426,8 @@ h3.sub { font-size: 14px; font-weight: 650; margin-bottom: 6px; }
 .seg button[data-kind] { border: 2px solid transparent; transition: background .15s, color .15s; }
 .seg button[data-kind="gasto"] { color: var(--expense); }
 .seg button[data-kind="ingreso"] { color: var(--income); }
-.seg button[data-kind="gasto"].on { background: var(--expense); color: #fff; border-color: var(--expense); box-shadow: 0 2px 8px rgba(0, 0, 0, .18); }
-.seg button[data-kind="ingreso"].on { background: var(--income); color: #fff; border-color: var(--income); box-shadow: 0 2px 8px rgba(0, 0, 0, .18); }
+.seg button[data-kind="gasto"].on { background: var(--expense); color: var(--on-expense, #fff); border-color: var(--expense); box-shadow: 0 2px 8px rgba(0, 0, 0, .18); }
+.seg button[data-kind="ingreso"].on { background: var(--income); color: var(--on-income, #fff); border-color: var(--income); box-shadow: 0 2px 8px rgba(0, 0, 0, .18); }
 .seg button[data-kind].on::before { content: "✓ "; }
 @media (prefers-reduced-motion: reduce) { .seg button[data-kind] { transition: none; } }
 
@@ -493,8 +493,8 @@ h4.sub { font-size: 14px; margin: 0 0 8px; color: var(--muted); font-weight: 600
 .qbtn { display: flex; align-items: center; gap: 12px; padding: 14px 16px; border: 0; border-radius: 18px; color: #fff; cursor: pointer; font: inherit; text-align: left; min-height: 72px; box-shadow: 0 4px 14px rgba(0, 0, 0, .12); transition: transform .12s; }
 .qbtn:active { transform: scale(.98); }
 .qbtn b { font-size: 16px; line-height: 1.2; }
-.qbtn.out { background: var(--expense); }
-.qbtn.in { background: var(--income); }
+.qbtn.out { background: var(--expense); color: var(--on-expense, #fff); }
+.qbtn.in { background: var(--income); color: var(--on-income, #fff); }
 @media (max-width: 420px) { .qbtn { flex-direction: column; align-items: flex-start; gap: 8px; } }
 .quick-cats { display: flex; gap: 8px; overflow-x: auto; padding: 12px 2px 4px; scrollbar-width: none; }
 .quick-cats::-webkit-scrollbar { display: none; }
@@ -562,9 +562,9 @@ h4.sub { font-size: 14px; margin: 0 0 8px; color: var(--muted); font-weight: 600
 /* Aviso de sin conexión / pendientes por enviar */
 #offbar {
   position: fixed; left: 50%; transform: translateX(-50%); z-index: 70;
-  bottom: calc(76px + env(safe-area-inset-bottom)); max-width: min(94vw, 460px);
-  display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: center;
-  padding: 8px 14px; border-radius: 999px; font-size: 13.5px; font-weight: 600;
+  bottom: calc(76px + env(safe-area-inset-bottom)); width: max-content; max-width: min(94vw, 460px);
+  display: flex; align-items: center; gap: 4px 10px; flex-wrap: wrap; justify-content: center;
+  padding: 8px 14px; border-radius: 20px; font-size: 13.5px; font-weight: 600;
   box-shadow: 0 4px 16px rgba(0, 0, 0, .2);
 }
 #offbar.off { background: var(--warn-soft, #fdf0d5); color: var(--warn, #9a6a00); border: 1px solid var(--warn, #9a6a00); }
@@ -589,3 +589,25 @@ h4.sub { font-size: 14px; margin: 0 0 8px; color: var(--muted); font-weight: 600
 .deuda-row { gap: 10px; flex-wrap: wrap; }
 .deuda-end { display: flex; align-items: center; gap: 10px; flex: none; margin-left: auto; }
 .deuda-end .btn { min-height: 34px; padding: 0 14px; }
+
+/* Personalización: gama propia, tamaño de letra y esquinas */
+.pal-propia { border-style: dashed; }
+.pal-propia[aria-pressed="true"] { border-style: solid; }
+.gama { display: grid; gap: 8px; }
+.gama-row { display: flex; align-items: center; gap: 12px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 12px; cursor: pointer; }
+.gama-row .swatch { flex: none; width: 52px; height: 40px; }
+.gama-row small { display: block; font-size: 13px; }
+.ideas { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; }
+.gama-prev { background: var(--surface-2); padding: 14px; }
+.gama-prev .kv { padding: 6px 0; }
+.pv-in { color: var(--income); }
+.pv-out { color: var(--expense); }
+:root[data-size="grande"] :is(#view, .sheet, .auth) { zoom: 1.1; }
+:root[data-size="enorme"] :is(#view, .sheet, .auth) { zoom: 1.22; }
+:root[data-corners="recta"] { --radius: 3px; }
+:root[data-corners="recta"] :is(.btn, .input, .select, .swatch, .themeseg, .pal, .anim-opt, .gama-row, .qbtn, .sheet, .logo) { border-radius: 3px; }
+:root[data-corners="redonda"] { --radius: 24px; }
+:root[data-corners="redonda"] :is(.input, .select, .themeseg, .pal, .anim-opt, .gama-row, .qbtn) { border-radius: 18px; }
+:root[data-corners="redonda"] .btn { border-radius: 999px; }
+/* En el celular el aviso deja libre el botón + */
+@media (max-width: 860px) { #offbar { left: 12px; right: 88px; width: auto; max-width: 400px; transform: none; justify-content: flex-start; } }

@@ -42,10 +42,11 @@
 (() => {
   'use strict';
   const KEY = 'nummus.servidor';
+  const ENTRO = 'nummus.entro';   // servidor al que esta app ya entró: tiene copia para abrir sin conexión
   const app = document.getElementById('app');
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const get = () => { try { return localStorage.getItem(KEY) || ''; } catch { return ''; } };
-  const set = (v) => { try { localStorage.setItem(KEY, v); } catch { /* sin almacenamiento */ } };
+  const get = (k = KEY) => { try { return localStorage.getItem(k) || ''; } catch { return ''; } };
+  const set = (v, k = KEY) => { try { localStorage.setItem(k, v); } catch { /* sin almacenamiento */ } };
 
   /** Acepta «mi-servidor», «mi-servidor:8000» o la dirección completa con https. */
   function normalizar(v) {
@@ -72,7 +73,7 @@
   function responde(url) {
     return new Promise((resolve) => {
       const corta = new AbortController();
-      const reloj = setTimeout(() => corta.abort(), 3000);
+      const reloj = setTimeout(() => corta.abort(), 2500);
       fetch(url + '/healthz', { mode: 'no-cors', cache: 'no-store', signal: corta.signal })
         .then(() => resolve(true)).catch(() => resolve(false))
         .finally(() => clearTimeout(reloj));
@@ -80,7 +81,9 @@
   }
 
   /* El ?app=1 le avisa a la app que está dentro del APK, para que guarde la sesión aparte. */
-  const entrar = (url) => location.replace(url + '/?app=1');
+  const entrar = (url) => { set(url, ENTRO); location.replace(url + '/?app=1'); };
+  /* Con off=1 la app abre de una con lo guardado, sin volver a esperar al servidor. */
+  const entrarSinConexion = (url) => location.replace(url + '/?app=1&off=1');
 
   function pantallaConectando(url) {
     app.innerHTML = `<h1>Nummus</h1><p class="dots">Conectando con ${esc(url.replace(/^https?:\/\//, ''))}</p>`;
@@ -117,17 +120,19 @@
     });
   }
 
-  function pantallaSinRespuesta(url) {
+  function pantallaSinRespuesta(url, sinCopia) {
     app.innerHTML = `<h1>Nummus</h1>
       <p>No conseguí respuesta de <b>${esc(url.replace(/^https?:\/\//, ''))}</b>.</p>
-      <div class="err">Puede ser que Tailscale esté desconectado, que el servidor esté apagado, o que la dirección haya cambiado.</div>
+      <div class="err">${sinCopia
+        ? 'Este celular todavía no tiene una copia guardada para abrir sin conexión. Entra al menos una vez con el servidor encendido, usando una dirección con <b>https</b>.'
+        : 'Puede ser que Tailscale esté desconectado, que el servidor esté apagado, o que la dirección haya cambiado.'}</div>
       <div class="btns">
         <button class="main" id="re">Reintentar</button>
-        <button id="off">Entrar sin conexión</button>
+        ${sinCopia ? '' : '<button id="off">Entrar sin conexión</button>'}
         <button id="cambiar">Cambiar la dirección</button>
       </div>`;
     document.getElementById('re').addEventListener('click', arrancar);
-    document.getElementById('off').addEventListener('click', () => entrar(url));
+    if (!sinCopia) document.getElementById('off').addEventListener('click', () => entrarSinConexion(url));
     document.getElementById('cambiar').addEventListener('click', () => pantallaFormulario(url, ''));
   }
 
@@ -140,11 +145,24 @@
       return;
     }
     const url = get();
+    // Android manda aquí (error.html) si la página del servidor no cargó y no había copia.
+    if (/[?&]fallo=1/.test(location.search)) {
+      history.replaceState(null, '', location.pathname);
+      set('', ENTRO);
+      if (url) { pantallaSinRespuesta(url, true); return; }
+    }
     if (!url) { pantallaFormulario('', ''); return; }
     pantallaConectando(url);
     if (await responde(url)) entrar(url);
+    else if (/^https:/i.test(url) && get(ENTRO) === url) entrarSinConexion(url);   // sin preguntar
     else pantallaSinRespuesta(url);
   }
+
+  /* Botón «atrás» de Android: desde el formulario vuelve a intentar con la dirección que ya había. */
+  window.nummusAtras = () => {
+    if (document.getElementById('f') && get()) { arrancar(); return 'listo'; }
+    return 'salir';
+  };
 
   arrancar();
 })();

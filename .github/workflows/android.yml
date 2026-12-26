@@ -40,6 +40,9 @@ jobs:
       - name: Crear el proyecto de Android
         run: npx cap add android
 
+      - name: Poner el manejo del botón atrás
+        run: cp native/MainActivity.java android/app/src/main/java/app/nummus/movil/MainActivity.java
+
       - name: Poner el icono y la pantalla de inicio
         run: npx capacitor-assets generate --android
 

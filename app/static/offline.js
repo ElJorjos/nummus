@@ -55,11 +55,13 @@
 
   let pending = [];      // movimientos anotados sin conexión, todavía sin enviar
   let offline = false;   // la última petición falló por falta de red
+  let ultima = 0;        // cuándo contestó el servidor por última vez con datos
   const listeners = [];
   const emit = () => listeners.forEach((f) => { try { f(); } catch { /* nada */ } });
   const newId = () => 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 
   async function load() {
+    ultima = (await store.get('_ultima')) || 0;
     pending = await store.all();
     pending.sort((a, b) => a.at - b.at);
     emit();
@@ -67,8 +69,8 @@
 
   /** Un movimiento anotado sin conexión: se guarda y se muestra como «por enviar». */
   async function queue(body) {
-    const item = { client_id: newId(), at: Date.now(), body: { ...body, client_id: undefined } };
-    item.body.client_id = item.client_id;
+    const id = body.client_id || newId();
+    const item = { client_id: id, at: Date.now(), body: { ...body, client_id: id } };
     await store.add(item);
     pending.push(item);
     emit();
@@ -153,13 +155,15 @@
 
   window.OFF = {
     load,
+    newId,
     queue,
     flush,
     drop,
     merge,
     cacheable,
     get: store.get,
-    put: store.put,
+    put: (k, v) => { ultima = Date.now(); store.put('_ultima', ultima); return store.put(k, v); },
+    ultima: () => ultima,
     clearCache: store.clear,
     pending: () => pending,
     count: () => pending.filter((x) => !x.error).length,

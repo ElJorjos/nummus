@@ -63,8 +63,11 @@ const store = {
    guardamos el testigo y lo mandamos en una cabecera. En un navegador normal no se usa. */
 const APP_MODE = (() => {
   try {
-    if (new URLSearchParams(location.search).get('app') === '1') {
+    const q = new URLSearchParams(location.search);
+    if (q.get('app') === '1') {
       localStorage.setItem('appmode', '1');
+      // El APK ya comprobó que el servidor no contesta: se arranca con lo guardado, sin volver a esperar.
+      if (q.get('off') === '1' && window.OFF) OFF.setOffline(true);
       history.replaceState(null, '', location.pathname + location.hash);
     }
     return localStorage.getItem('appmode') === '1';
@@ -88,15 +91,37 @@ function toast(msg, err, action) {
   toastTimer = setTimeout(() => { t.className = ''; }, action ? 7000 : 4000);
 }
 
+/* Con el servidor apagado y Tailscale encendido, la conexión no falla: se queda colgada un minuto o más.
+   Por eso cada petición de este tipo tiene un límite, y al cumplirse se sigue sin conexión. */
+const LIMITE = { conCopia: 5000, sinCopia: 20000, anotar: 10000 };
+function limiteDe(path, method, hayCopia) {
+  if (method === 'POST' && path === '/transactions') return LIMITE.anotar;
+  if (method !== 'GET') return 0;   // importar extractos y copias de seguridad pueden tardar
+  return hayCopia ? LIMITE.conCopia : LIMITE.sinCopia;
+}
+async function fetchConLimite(url, opt, ms) {
+  if (!ms) return fetch(url, opt);
+  const corta = new AbortController();
+  const reloj = setTimeout(() => corta.abort(), ms);
+  try { return await fetch(url, { ...opt, signal: corta.signal }); } finally { clearTimeout(reloj); }
+}
+
 async function api(path, { method = 'GET', body, form, noQueue } = {}) {
   const opt = { method, credentials: 'same-origin', headers: {} };
+  // El id va desde el primer intento: si el servidor sí lo guardó pero no alcanzó a contestar, reenviarlo no duplica.
+  if (window.OFF && method === 'POST' && path === '/transactions' && body && !body.client_id) body = { ...body, client_id: OFF.newId() };
   const tok = sessionToken.get();
   if (tok) opt.headers['X-Nummus-Session'] = tok;
   if (body !== undefined) { opt.headers['Content-Type'] = 'application/json'; opt.body = JSON.stringify(body); }
   if (form) opt.body = form;
+  const copia = method === 'GET' && window.OFF && OFF.cacheable(path) ? await OFF.get(path) : null;
   let r;
   try {
-    r = await fetch('/api' + path, opt);
+    // Ya se sabe que no hay servidor: ni leer ni anotar esperan. De notar que volvió se encarga vigilar().
+    if (window.OFF && OFF.isOffline() && !noQueue && (method === 'GET' || (method === 'POST' && path === '/transactions'))) throw new Error('sin servidor');
+    r = await fetchConLimite('/api' + path, opt, limiteDe(path, method, !!copia));
+    // 502-504 los pone el proxy de Tailscale cuando la app está apagada: es lo mismo que no tener conexión.
+    if (r.status >= 502 && r.status <= 504) throw new Error('sin servidor');
   } catch {
     /* Sin red: lo que se puede anotar se guarda para después; lo demás se sirve de lo guardado. */
     if (window.OFF) {
@@ -104,8 +129,7 @@ async function api(path, { method = 'GET', body, form, noQueue } = {}) {
       if (method === 'POST' && path === '/transactions' && !noQueue && body) return OFF.queue(body);
       if (method === 'GET' && OFF.cacheable(path)) {
         const meta = { accounts: S.accounts, cats: S.cats };
-        const hit = await OFF.get(path);
-        if (hit) return OFF.merge(path, hit, meta);
+        if (copia) return OFF.merge(path, copia, meta);
         // La lista de movimientos se arma igual, aunque no se haya abierto antes: así ves lo que anotaste.
         if (path.startsWith('/transactions?')) return OFF.merge(path, { items: [], total: 0, income: 0, expense: 0 }, meta);
       }
@@ -142,6 +166,42 @@ async function flushPending(silent) {
   } finally { flushing = false; }
 }
 
+const cuando = (ms) => {
+  const d = new Date(ms), hoy = new Date();
+  const hora = d.toLocaleTimeString('es-CO', { hour: 'numeric', minute: '2-digit' });
+  return d.toDateString() === hoy.toDateString() ? 'hoy, ' + hora : d.toLocaleDateString('es-CO', { day: 'numeric', month: 'short' }) + ', ' + hora;
+};
+
+/** Pregunta si el servidor volvió; si es así, envía lo pendiente y pone la pantalla al día. */
+async function buscarServidor() {
+  try {
+    const r = await fetchConLimite('/healthz', { cache: 'no-store' }, 5000);
+    if (!r.ok) return false;
+  } catch { return false; }
+  OFF.setOffline(false);
+  await enviarPrefs();
+  const habia = OFF.count();
+  await flushPending();
+  // Se refresca lo que se ve, salvo que haya un formulario a medio llenar.
+  if (S.me && $('#view') && !habia && !$('#ov') && !/^(INPUT|SELECT|TEXTAREA)$/.test((document.activeElement || {}).tagName || '')) {
+    await loadMeta().catch(() => {}); refresh();
+  }
+  return true;
+}
+
+/* Si lo que volvió fue el servidor y no la red, el navegador no avisa: se pregunta cada tanto,
+   primero seguido (pudo ser un tropiezo) y luego cada 20 segundos. */
+let reloj = null, intentos = 0;
+function vigilar() {
+  if (!OFF.isOffline()) { clearTimeout(reloj); reloj = null; intentos = 0; return; }
+  if (reloj) return;
+  reloj = setTimeout(async () => {
+    if (!document.hidden) { intentos += 1; await buscarServidor(); }
+    reloj = null;
+    vigilar();
+  }, [1000, 4000, 10000][intentos] || 20000);
+}
+
 function renderOfflineBar() {
   let bar = $('#offbar');
   const n = window.OFF ? OFF.count() : 0;
@@ -154,12 +214,18 @@ function renderOfflineBar() {
     document.body.appendChild(bar);
   }
   const txt = off
-    ? (n ? `Sin conexión · ${n} por enviar` : 'Sin conexión · puedes seguir anotando')
+    ? (n ? `Sin conexión · ${n} por enviar` : `Sin conexión${OFF.ultima() ? ' · datos de ' + cuando(OFF.ultima()) : ''}`)
     : (n ? `${n} movimiento${n === 1 ? '' : 's'} por enviar` : '');
   bar.className = off ? 'off' : 'pend';
   bar.innerHTML = `<span>${esc(txt || 'Pendientes por enviar')}</span>` +
     (fail ? `<button type="button" id="off-fail">${fail} con error</button>` : '') +
-    (!off && n ? '<button type="button" id="off-send">Enviar ahora</button>' : '');
+    (!off && n ? '<button type="button" id="off-send">Enviar ahora</button>' : '') +
+    (off ? '<button type="button" id="off-retry">Reintentar</button>' : '');
+  const otra = $('#off-retry');
+  if (otra) otra.addEventListener('click', async () => {
+    otra.disabled = true; otra.textContent = 'Buscando…';
+    if (!(await buscarServidor())) { toast('El servidor todavía no contesta'); renderOfflineBar(); }
+  });
   const send = $('#off-send');
   if (send) send.addEventListener('click', () => flushPending());
   const bad = $('#off-fail');
@@ -184,7 +250,7 @@ const S = {
   scope: store.get('scope') === 'shared' ? 'shared' : 'private', pigs: {},
   f: { q: '', account: '', cat: '', kind: '', all: false },
   items: [], total: 0, imp: null, lots: [], open: new Set(['acc']), sel: null, shortcuts: [], openReg: false,
-  prefs: { palette: 'bosque', mode: 'auto', anim: 1 },
+  prefs: { palette: 'bosque', mode: 'auto', anim: 1, custom: null, size: 'normal', corners: 'suave' },
 };
 const catById = (id) => S.cats.find((c) => c.id === id);
 const activeAccounts = () => S.accounts.filter((a) => !a.archived);
@@ -204,25 +270,89 @@ const PALETTES = [
   ['rosa', 'Rosa', ['#c2415f', '#fae3ea', '#f9f4f5']], ['grafito', 'Grafito', ['#3f4a56', '#e6e9ed', '#f3f4f5']],
 ];
 const MODES = [['auto', 'Automático'], ['light', 'Claro'], ['dark', 'Oscuro']];
+const SIZES = [['normal', 'Normal'], ['grande', 'Grande'], ['enorme', 'Muy grande']];
+const CORNERS = [['recta', 'Rectas'], ['suave', 'Suaves'], ['redonda', 'Redondas']];
 const ANIMS = { 1: 'Cerdito', 2: 'Pixel', 3: 'Medalla' };
 function cleanPrefs(p) {
-  const o = { palette: 'bosque', mode: 'auto', anim: 1 };
+  const o = { palette: 'bosque', mode: 'auto', anim: 1, custom: null, size: 'normal', corners: 'suave' };
+  if (p && p.custom && ['accent', 'bg', 'income', 'expense'].every((k) => HEX.test(p.custom[k] || ''))) {
+    o.custom = { accent: p.custom.accent, bg: p.custom.bg, income: p.custom.income, expense: p.custom.expense };
+    if (p.palette === 'propia') o.palette = 'propia';
+  }
+  if (p && SIZES.some((x) => x[0] === p.size)) o.size = p.size;
+  if (p && CORNERS.some((x) => x[0] === p.corners)) o.corners = p.corners;
   if (p && PALETTES.some((x) => x[0] === p.palette)) o.palette = p.palette;
   if (p && MODES.some((x) => x[0] === p.mode)) o.mode = p.mode;
   if (p && [1, 2, 3].includes(p.anim)) o.anim = p.anim;
   return o;
 }
-function applyPrefs(p) {
-  S.prefs = cleanPrefs(p);
+/* ── Gama propia: la persona elige cuatro colores y de ahí salen todos los tonos, en claro y en oscuro.
+   Los textos se corrigen solos hasta que se lean bien (contraste 4,5:1) sobre su fondo. ── */
+const rgbDe = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+const hexDe = (c) => '#' + c.map((x) => Math.max(0, Math.min(255, Math.round(x))).toString(16).padStart(2, '0')).join('');
+const mezcla = (a, b, t) => { const x = rgbDe(a), y = rgbDe(b); return hexDe(x.map((v, i) => v + (y[i] - v) * t)); };
+const luz = (h) => { const [r, g, b] = rgbDe(h).map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+const contraste = (a, b) => { const x = luz(a), y = luz(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+/** Acerca un color al negro o al blanco lo mínimo para que se lea sobre todos esos fondos. */
+function legible(color, fondos, oscuro) {
+  for (let t = 0; t < 1; t += 0.04) {
+    const c = mezcla(color, oscuro ? '#ffffff' : '#000000', t);
+    if (fondos.every((f) => contraste(c, f) >= 4.5)) return c;
+  }
+  return oscuro ? '#ffffff' : '#000000';
+}
+function tonosPropios(c, oscuro) {
+  // Un fondo muy oscuro en modo claro (o al revés) no serviría: se conserva el tono y se ajusta la luz.
+  let bg = c.bg;
+  if (oscuro) bg = mezcla('#0d0f10', c.bg, 0.1);
+  else for (let t = 0; luz(bg) < 0.72 && t <= 1; t += 0.05) bg = mezcla(c.bg, '#ffffff', t);
+  const surface = oscuro ? mezcla(bg, '#ffffff', 0.05) : mezcla(bg, '#ffffff', 0.75);
+  const hover = oscuro ? mezcla(bg, '#ffffff', 0.11) : mezcla(bg, '#000000', 0.045);
+  const fondos = [bg, surface, hover];
+  const soft = mezcla(surface, c.accent, oscuro ? 0.2 : 0.13);
+  const accent = legible(c.accent, [...fondos, soft], oscuro);
+  const income = legible(c.income, fondos, oscuro), expense = legible(c.expense, fondos, oscuro);
+  const encima = (f) => (contraste('#ffffff', f) >= contraste('#0c0f12', f) ? '#ffffff' : '#0c0f12');   // texto sobre un botón de ese color
+  return {
+    '--bg': bg, '--surface': surface, '--surface-2': mezcla(bg, surface, 0.5), '--hover': hover,
+    '--line': oscuro ? mezcla(bg, '#ffffff', 0.16) : mezcla(bg, '#000000', 0.1),
+    '--ink': mezcla(oscuro ? '#f2f4f3' : '#171b1a', c.accent, 0.06),
+    '--muted': legible(mezcla(mezcla(c.bg, c.accent, 0.3), '#7d8580', 0.7), fondos, oscuro),
+    '--accent': accent, '--accent-soft': soft,
+    '--accent-ink': encima(accent),
+    '--income': income, '--expense': expense, '--on-income': encima(income), '--on-expense': encima(expense),
+  };
+}
+const TONOS = ['--bg', '--surface', '--surface-2', '--hover', '--line', '--ink', '--muted', '--accent', '--accent-soft', '--accent-ink', '--income', '--expense', '--on-income', '--on-expense'];
+const esOscuro = (mode) => (mode === 'auto' ? !!(window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches) : mode === 'dark');
+/** Pinta la página con unas preferencias, sin guardarlas (sirve también para la vista previa). */
+function pintar(p) {
   const r = document.documentElement;
-  r.dataset.palette = S.prefs.palette; r.dataset.mode = S.prefs.mode;
-  store.set('prefs', JSON.stringify(S.prefs));
+  r.dataset.palette = p.palette; r.dataset.mode = p.mode; r.dataset.size = p.size; r.dataset.corners = p.corners;
+  const t = p.palette === 'propia' && p.custom ? tonosPropios(p.custom, esOscuro(p.mode)) : null;
+  TONOS.forEach((k) => { if (t) r.style.setProperty(k, t[k]); else r.style.removeProperty(k); });
   const m = document.querySelector('meta[name="theme-color"]');
   if (m) m.setAttribute('content', getComputedStyle(r).getPropertyValue('--accent').trim() || '#1f6f5c');
 }
+function applyPrefs(p) {
+  S.prefs = cleanPrefs(p);
+  store.set('prefs', JSON.stringify(S.prefs));
+  pintar(S.prefs);
+}
 async function savePrefs(part) {
   applyPrefs({ ...S.prefs, ...part });
-  try { S.me.prefs = await api('/me/prefs', { method: 'PUT', body: S.prefs }); } catch (e) { toast(e.message, true); }
+  store.set('prefs.pend', String(S.me.id));   // hasta que el servidor lo confirme
+  await enviarPrefs(true);
+}
+/** Manda la apariencia al servidor. Sin conexión queda anotada y se manda al volver. */
+async function enviarPrefs(avisar) {
+  if (!S.me || store.get('prefs.pend') !== String(S.me.id)) return;
+  if (OFF.isOffline()) return;
+  const enviado = JSON.stringify(S.prefs);
+  try {
+    S.me.prefs = await api('/me/prefs', { method: 'PUT', body: S.prefs });
+    if (JSON.stringify(S.prefs) === enviado) store.set('prefs.pend', '');
+  } catch (e) { if (avisar && !e.offline) toast(e.message, true); }
 }
 try { applyPrefs(JSON.parse(store.get('prefs') || 'null')); } catch { /* sin preferencias guardadas */ }
 
@@ -300,6 +430,7 @@ function closeSheet() {
   const ov = $('#ov');
   if (!ov) return;
   ov.remove();
+  if (ov.alCerrar) ov.alCerrar();
   document.body.classList.remove('noscroll');
   if (lastFocus && lastFocus.focus) lastFocus.focus();
 }
@@ -390,6 +521,38 @@ async function cerrarSesion() {
   S.me = null;
   history.replaceState(null, '', '#/resumen');
   authScreen('login');
+}
+
+/** Editor de la gama propia: la app entera cambia mientras eliges; solo se guarda con el botón. */
+const IDEAS = [
+  ['Café', '#7a4a2b', '#f5ede3', '#3f7d4e', '#b23a2e'], ['Menta', '#0f8b8d', '#e9f7f3', '#2b8a3e', '#d1495b'],
+  ['Noche', '#3d5a98', '#e6eaf5', '#2a8c6a', '#c44569'], ['Mango', '#d9780a', '#fff5e0', '#4c8b2b', '#c0392b'],
+  ['Uva', '#8e3b8a', '#f7ebf6', '#2f8f6b', '#c2413a'], ['Cielo', '#1d7fc4', '#eaf5fd', '#22875a', '#d0453b'],
+];
+const CAMPOS = [['accent', 'Color principal', 'Botones, enlaces y lo que está elegido'], ['bg', 'Fondo', 'El tono de toda la página'],
+  ['income', 'Ingresos', 'La plata que entra'], ['expense', 'Gastos', 'La plata que sale']];
+function gamaModal() {
+  const css = (n, d) => { const v = cssv(n); return HEX.test(v) ? v : d; };
+  let c = S.prefs.custom ? { ...S.prefs.custom } : { accent: css('--accent', '#1f6f5c'), bg: esOscuro(S.prefs.mode) ? '#f6f4ef' : css('--bg', '#f6f4ef'), income: css('--income', '#1b7a4b'), expense: css('--expense', '#b4432f') };
+  openSheet('Mi gama de colores', `<form id="gf">
+    <p class="muted" style="margin-bottom:12px">Toca un color para cambiarlo. Los demás tonos salen de estos cuatro, y los textos se ajustan solos para que se lean bien.</p>
+    <div class="gama">${CAMPOS.map(([k, n, d]) => `<label class="gama-row"><input class="swatch" type="color" data-g="${k}"><span><b>${n}</b><small class="muted">${d}</small></span></label>`).join('')}</div>
+    <div class="group-title" style="padding-left:0">O empieza desde una idea</div>
+    <div class="ideas">${IDEAS.map(([n, ...x], i) => `<button type="button" class="pal" data-idea="${i}"><span class="sw">${x.map((y) => `<i style="background:${y}"></i>`).join('')}</span><b>${n}</b></button>`).join('')}</div>
+    <div class="group-title" style="padding-left:0">Así se ve</div>
+    <div class="card gama-prev"><div class="kv"><span>Salario</span><b class="pv-in">+ $1.200.000</b></div><div class="kv"><span>Mercado<small class="muted" style="display:block">Efectivo · hoy</small></span><b class="pv-out">− $85.000</b></div>
+      <div class="actions" style="margin:10px 0 0"><span class="btn btn-primary">Botón</span><span class="btn">Otro</span></div></div>
+    <div class="actions"><button type="button" class="btn" data-close>Cancelar</button><span class="grow"></span><button class="btn btn-primary">Guardar mi gama</button></div></form>`, (ov) => {
+    const ver = () => { $$('[data-g]', ov).forEach((x) => { x.value = c[x.dataset.g]; }); pintar({ ...S.prefs, palette: 'propia', custom: c }); };
+    ver();
+    ov.alCerrar = () => pintar(S.prefs);   // cancelar, ✕ o «atrás» dejan los colores de antes
+    $$('[data-g]', ov).forEach((x) => x.addEventListener('input', () => { c = { ...c, [x.dataset.g]: x.value }; ver(); }));
+    $$('[data-idea]', ov).forEach((b) => b.addEventListener('click', () => { const [, accent, bg, income, expense] = IDEAS[+b.dataset.idea]; c = { accent, bg, income, expense }; ver(); }));
+    $('#gf', ov).addEventListener('submit', (e) => {
+      e.preventDefault();
+      savePrefs({ palette: 'propia', custom: c }); closeSheet(); toast('Tu gama quedó guardada'); VIEWS.ajustes();
+    });
+  });
 }
 
 function pinModal() {
@@ -517,12 +680,23 @@ async function boot() {
     return authScreen('login');
   }
   S.me = st.user;
-  applyPrefs(S.me.prefs);
+  if (store.get('prefs.pend') === String(S.me.id)) enviarPrefs(); else applyPrefs(S.me.prefs);
   if (hayPin() && !desbloqueado) { pantallaPin(); return; }
   await loadMeta();
   shell();
   route();
   flushPending(true);
+  setTimeout(guardarParaDespues, 2500);
+}
+
+/** Con conexión, deja guardadas las pantallas principales aunque no las hayas abierto. */
+async function guardarParaDespues() {
+  if (!window.OFF || OFF.isOffline()) return;
+  const mes = curMonth();
+  const movs = new URLSearchParams({ limit: 100, offset: 0, scope: scopeNow(), month: mes });
+  for (const p of [`/summary?month=${mes}&scope=${scopeNow()}`, '/transactions?' + movs, '/savings', '/budgets?month=' + mes]) {
+    try { await api(p); } catch { return; }
+  }
 }
 async function loadMeta() {
   [S.accounts, S.cats, S.shortcuts] = await Promise.all([api('/accounts'), api('/categories'), api('/shortcuts').catch(() => [])]);
@@ -566,11 +740,11 @@ async function route() {
   } catch (e) {
     if (!$('#view')) return;
     $('#view').innerHTML = `<div class="card"><h3>No pude cargar esta sección</h3><p class="muted" style="margin:6px 0 12px">${esc(e.message)}</p><button class="btn" id="retry">Reintentar</button></div>`;
-    $('#retry').onclick = route;
+    $('#retry').onclick = async () => { if (window.OFF && OFF.isOffline()) await buscarServidor(); route(); };
   }
 }
 window.addEventListener('hashchange', route);
-if (window.matchMedia) matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { if ($('#view')) route(); });
+if (window.matchMedia) matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { pintar(S.prefs); if ($('#view')) route(); });
 
 function pageHead(title, { month = false, scope = false } = {}) {
   const sc = scope && hasShared() ? `<div class="seg scope" role="group" aria-label="Qué cuentas ver"><button type="button" data-scope="private" class="${scopeNow() === 'private' ? 'on' : ''}">Mis cuentas</button><button type="button" data-scope="shared" class="${scopeNow() === 'shared' ? 'on' : ''}">Compartidas</button></div>` : '';
@@ -591,6 +765,18 @@ function bindHead(onMonth, onScope) {
   if (add) add.addEventListener('click', () => txnModal());
 }
 const refresh = () => route();
+
+/* Botón «atrás» del celular. Lo llama el APK (app-android/native/MainActivity.java):
+   primero cierra lo que esté abierto, luego vuelve a Inicio, y en Inicio contesta «salir»
+   para que el teléfono pida tocar otra vez antes de cerrar la app. */
+window.nummusAtras = () => {
+  if ($('#ov')) { closeSheet(); return 'listo'; }
+  if (!$('#view')) return 'salir';               // pantalla de entrar o del PIN
+  if (S.sel) { S.sel = null; loadMovs(true); return 'listo'; }
+  const aqui = location.hash.replace(/^#\/?/, '').split('?')[0];
+  if (aqui && aqui !== 'resumen') { location.hash = '#/resumen'; window.scrollTo(0, 0); return 'listo'; }
+  return 'salir';
+};
 
 /* ════════════════ gráficas ════════════════ */
 const cssv = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
@@ -1742,8 +1928,9 @@ VIEWS.ajustes = async function () {
   const v = $('#view');
   v.innerHTML = pageHead('Ajustes') + '<div class="loading">Cargando…</div>';
   const owner = isOwner();
+  const sinRed = (vacio) => (e) => { if (e.offline) return vacio; throw e; };   // sin conexión, lo demás de Ajustes sí abre
   const [rules, users, invites, bk, reg] = await Promise.all([
-    api('/rules'), owner ? api('/users') : Promise.resolve([]), api('/invites'), owner ? api('/backup') : Promise.resolve(null),
+    api('/rules').catch(sinRed([])), owner ? api('/users').catch(sinRed([])) : Promise.resolve([]), api('/invites').catch(sinRed([])), owner ? api('/backup').catch(sinRed(null)) : Promise.resolve(null),
     owner ? api('/settings/registro-abierto').catch(() => ({ open: false })) : Promise.resolve({ open: false }), loadMeta(),
   ]);
   const regAbierto = !!reg.open;
@@ -1800,9 +1987,15 @@ VIEWS.ajustes = async function () {
         <button class="btn btn-primary">Agregar</button></form>
       <div class="actions" style="padding:0 16px 16px"><button class="btn" id="rules-apply">Aplicar a movimientos sin categoría</button></div>`, `<span class="count" aria-label="${rules.length} reglas">${rules.length}</span>`)}
     ${fold('look', 'Apariencia', `<div style="padding:0 16px 16px"><div class="group-title" style="padding-left:0">Colores</div>
-      <div class="palettes" id="palettes">${PALETTES.map(([k, n, c]) => `<button type="button" class="pal" data-pal="${k}" aria-pressed="${S.prefs.palette === k}"><span class="sw">${c.map((x) => `<i style="background:${x}"></i>`).join('')}</span><b>${n}</b></button>`).join('')}</div>
+      <div class="palettes" id="palettes">${PALETTES.map(([k, n, c]) => `<button type="button" class="pal" data-pal="${k}" aria-pressed="${S.prefs.palette === k}"><span class="sw">${c.map((x) => `<i style="background:${x}"></i>`).join('')}</span><b>${n}</b></button>`).join('')}
+        <button type="button" class="pal pal-propia" id="pal-propia" aria-pressed="${S.prefs.palette === 'propia'}"><span class="sw">${(S.prefs.custom ? [S.prefs.custom.accent, S.prefs.custom.bg, S.prefs.custom.income, S.prefs.custom.expense] : ['#e4572e', '#f3a712', '#2e86ab', '#7b2d8b']).map((x) => `<i style="background:${x}"></i>`).join('')}</span><b>${S.prefs.custom ? 'Mi gama' : '+ Crear la mía'}</b></button></div>
+      ${S.prefs.custom ? '<div class="actions" style="margin:0 0 12px"><button type="button" class="btn" id="pal-edit">Editar mi gama</button></div>' : ''}
       <div class="group-title" style="padding-left:0">Claro u oscuro</div>
       <div class="themeseg" id="modes" role="group" aria-label="Modo claro u oscuro">${MODES.map(([k, n]) => `<button type="button" data-mode="${k}" aria-pressed="${S.prefs.mode === k}">${n}</button>`).join('')}</div>
+      <div class="group-title" style="padding-left:0">Tamaño de la letra</div>
+      <div class="themeseg" id="sizes" role="group" aria-label="Tamaño de la letra">${SIZES.map(([k, n]) => `<button type="button" data-size-opt="${k}" aria-pressed="${S.prefs.size === k}">${n}</button>`).join('')}</div>
+      <div class="group-title" style="padding-left:0">Esquinas</div>
+      <div class="themeseg" id="corners" role="group" aria-label="Forma de las esquinas">${CORNERS.map(([k, n]) => `<button type="button" data-corner-opt="${k}" aria-pressed="${S.prefs.corners === k}">${n}</button>`).join('')}</div>
       <div class="group-title" style="padding-left:0">Animación del ahorro</div>
       <div class="anims" id="anims">${Object.entries(ANIMS).map(([k, n]) => `<button type="button" class="anim-opt" data-anim="${k}" aria-pressed="${S.prefs.anim === +k}"><div class="lot-prev" data-prev="${k}"></div><b>${n}</b></button>`).join('')}</div>
       <p class="muted" style="margin-top:10px;font-size:13.5px">Se guardan en tu usuario y te acompañan en cualquier dispositivo.</p></div>`)}
@@ -1840,8 +2033,19 @@ VIEWS.ajustes = async function () {
   });
   $('#palettes').addEventListener('click', (e) => {
     const b = e.target.closest('[data-pal]'); if (!b) return;
-    savePrefs({ palette: b.dataset.pal }); $$('[data-pal]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+    savePrefs({ palette: b.dataset.pal }); $$('#palettes .pal').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
   });
+  $('#pal-propia').addEventListener('click', () => {
+    if (!S.prefs.custom || S.prefs.palette === 'propia') { gamaModal(); return; }
+    savePrefs({ palette: 'propia' }); VIEWS.ajustes();
+  });
+  if ($('#pal-edit')) $('#pal-edit').addEventListener('click', gamaModal);
+  const elegir = (caja, attr, key) => $(caja).addEventListener('click', (e) => {
+    const b = e.target.closest(`[data-${attr}]`); if (!b) return;
+    savePrefs({ [key]: b.getAttribute('data-' + attr) }); $$(`[data-${attr}]`).forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+  });
+  elegir('#sizes', 'size-opt', 'size');
+  elegir('#corners', 'corner-opt', 'corners');
   $('#modes').addEventListener('click', (e) => {
     const b = e.target.closest('[data-mode]'); if (!b) return;
     savePrefs({ mode: b.dataset.mode }); $$('[data-mode]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
@@ -2135,12 +2339,14 @@ function categoryModal(c) {
 if (window.OFF) {
   OFF.onChange(renderOfflineBar);
   OFF.load().then(renderOfflineBar);
-  window.addEventListener('online', () => { OFF.setOffline(false); flushPending(); });
+  window.addEventListener('online', buscarServidor);
   window.addEventListener('offline', () => OFF.setOffline(true));
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) flushPending(true); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) return; if (OFF.isOffline()) buscarServidor(); else flushPending(true); });
+  OFF.onChange(vigilar);
+  vigilar();
 }
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
 }
-boot().catch((e) => { $('#app').innerHTML = `<div class="auth"><div class="card auth-card"><h1>No pude conectar</h1><p class="muted">${esc(e.message)}</p><button class="btn btn-primary" onclick="location.reload()">Reintentar</button></div></div>`; });
+boot().catch((e) => { if (e.offline) e.message = 'El servidor no contesta y este dispositivo todavía no tiene nada guardado. Entra una vez con el servidor encendido; después podrás abrir la app sin conexión.'; $('#app').innerHTML = `<div class="auth"><div class="card auth-card"><h1>No pude conectar</h1><p class="muted">${esc(e.message)}</p><button class="btn btn-primary" id="otra">Reintentar</button></div></div>`; $('#otra').addEventListener('click', () => location.reload()); });
 })();

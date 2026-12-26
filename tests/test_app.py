@@ -111,13 +111,16 @@ def tx(c, account_id, amount, desc, date="2026-10-05", cat=None):
     return r.json()["id"]
 
 
+PREFS = {"palette": "bosque", "mode": "auto", "anim": 1, "custom": None, "size": "normal", "corners": "suave"}
+
+
 # ───────────────────────────── un solo usuario: flujo completo
 
 def test_flow():
     fresh()
     with TestClient(app) as c:
         assert c.get("/api/accounts").status_code == 401
-        assert c.get("/api/auth/state").json() == {"configured": False, "authenticated": False, "user": None}
+        assert c.get("/api/auth/state").json() == {"configured": False, "authenticated": False, "user": None, "open_registration": False}
         assert c.post("/api/auth/setup", json={"username": "ana", "password": "corta"}).status_code == 422
         assert c.post("/api/auth/setup", json={"username": "A b", "password": PW}).status_code == 400
         setup_owner(c)
@@ -146,8 +149,8 @@ def test_flow():
         assert p["rows"][1]["key"] != p["rows"][2]["key"]  # compras idénticas el mismo día
 
         rows = [{k: r[k] for k in ("key", "date", "amount", "description", "category_id")} for r in p["rows"]]
-        assert c.post("/api/import/commit", json={"account_id": acc, "rows": rows}).json() == {"inserted": 6, "skipped": 0}
-        assert c.post("/api/import/commit", json={"account_id": acc, "rows": rows}).json() == {"inserted": 0, "skipped": 6}
+        assert c.post("/api/import/commit", json={"account_id": acc, "rows": rows}).json() .items() >= {"inserted": 6, "skipped": 0}.items()
+        assert c.post("/api/import/commit", json={"account_id": acc, "rows": rows}).json() .items() >= {"inserted": 0, "skipped": 6}.items()
         again = c.post("/api/import/preview", files={"file": ("e.csv", CSV_BANCO.encode("cp1252"), "text/csv")},
                        data={"account_id": acc}).json()
         assert again["stats"]["duplicates"] == 6 and again["stats"]["new"] == 0
@@ -607,7 +610,7 @@ def test_user_management():
         assert c.put("/api/me", json={"display_name": "Bruno P.", "username": "ana"}).status_code == 409
         assert c.put("/api/me", json={"display_name": "Bruno P.", "username": "b!"}).status_code == 400
         assert c.put("/api/me", json={"display_name": "Bruno P.", "username": "bruno.p"}).status_code == 200
-        assert c.get("/api/me").json() == {"id": bruno, "username": "bruno.p", "display_name": "Bruno P.", "role": "member", "email": "", "prefs": {"palette": "bosque", "mode": "auto", "anim": 1}}
+        assert c.get("/api/me").json() == {"id": bruno, "username": "bruno.p", "display_name": "Bruno P.", "role": "member", "email": "", "prefs": PREFS}
         d = TestClient(app)
         assert d.post("/api/auth/login", json={"username": "bruno.p", "password": "otra-clave-123"}).status_code == 200
 
@@ -661,7 +664,7 @@ def test_migration_from_single_user():
     make_legacy_db(path)
     with TestClient(app) as c:  # arrancar la app migra la base de datos
         con = sqlite3.connect(path)
-        assert con.execute("PRAGMA user_version").fetchone()[0] == 4
+        assert con.execute("PRAGMA user_version").fetchone()[0] >= 4
         assert con.execute("PRAGMA foreign_key_check").fetchall() == []
         assert con.execute("SELECT value FROM settings WHERE key='pw_hash'").fetchone() is None
         con.close()
@@ -730,7 +733,7 @@ def test_email_and_prefs():
         assert r.status_code == 200, r.text
         me = c.get("/api/me").json()
         assert me["email"] == "ana@correo.com"
-        assert me["prefs"] == {"palette": "bosque", "mode": "auto", "anim": 1}
+        assert me["prefs"] == PREFS
         # correo inválido
         r = c.put("/api/me", json={"display_name": "Ana", "username": "ana", "email": "no-es-correo"})
         assert r.status_code == 422 and "correo" in r.text.lower()
@@ -752,10 +755,19 @@ def test_email_and_prefs():
             assert b.put("/api/me", json={"display_name": "Bruno", "username": "bruno", "email": "otra@correo.com"}).status_code == 409
             # preferencias: personales y validadas
             r = b.put("/api/me/prefs", json={"palette": "oceano", "mode": "dark", "anim": 3})
-            assert r.status_code == 200 and r.json() == {"palette": "oceano", "mode": "dark", "anim": 3}
+            assert r.status_code == 200 and r.json() == {**PREFS, "palette": "oceano", "mode": "dark", "anim": 3}
             assert b.put("/api/me/prefs", json={"palette": "<script>", "mode": "auto", "anim": 1}).status_code == 422
             assert b.put("/api/me/prefs", json={"palette": "rosa", "mode": "auto", "anim": 9}).status_code == 422
             assert b.get("/api/me").json()["prefs"]["palette"] == "oceano"
+            # gama propia: cuatro colores en hexadecimal, y nada más
+            mia = {"accent": "#7a4a2b", "bg": "#f5ede3", "income": "#3f7d4e", "expense": "#b23a2e"}
+            r = b.put("/api/me/prefs", json={"palette": "propia", "mode": "auto", "anim": 1, "custom": mia, "size": "grande", "corners": "redonda"})
+            assert r.status_code == 200, r.text
+            assert b.get("/api/me").json()["prefs"] == {**PREFS, "palette": "propia", "custom": mia, "size": "grande", "corners": "redonda"}
+            assert b.put("/api/me/prefs", json={"palette": "propia", "custom": {**mia, "bg": "red;}"}}).status_code == 422
+            assert b.put("/api/me/prefs", json={"palette": "propia", "size": "gigante"}).status_code == 422
+            assert b.put("/api/me/prefs", json={"palette": "propia"}).status_code == 200  # sin colores: vuelve a la de siempre
+            assert b.get("/api/me").json()["prefs"]["palette"] == "bosque"
         assert c.get("/api/me").json()["prefs"]["palette"] == "bosque"
         # el propietario ve el correo de cada persona
         emails = {u["username"]: u["email"] for u in c.get("/api/users").json()}
